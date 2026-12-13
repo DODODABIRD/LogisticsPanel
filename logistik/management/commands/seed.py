@@ -1,6 +1,6 @@
 """Fill the database with sample data through the ORM.
 
-    python manage.py seed           # add sample data (wipes the 11 tables first)
+    python manage.py seed           # add sample data (wipes the 12 tables first)
 
 Placeholder data for the demo. Juleo can replace the lists at the top with the
 team's own records; the rest of the script does not need to change.
@@ -43,6 +43,9 @@ PRODUK = {  # seller -> [(sku, nama, berat, "PxLxT" cm, kategori, bundling)]
                 ("GMJ-PWB-10K", "Powerbank 10000mAh", 250, "15x8x3", "Elektronik", False),
                 ("GMJ-TWS", "Earbuds TWS Bluetooth", 120, "10x10x4", "Elektronik", False)],
 }
+# bundle sku -> [(component sku, qty per bundle)]. Same recipes as migration 0003.
+BUNDLES = {"KOPI-PAKET": [("KOPI-ARB-250", 2), ("KOPI-ROB-500", 1)],
+           "GLW-BNDL": [("GLW-SRM-30", 1), ("GLW-SUN-50", 1)]}
 PLATFORMS = ["Shopee", "Tokopedia", "TikTok Shop", "Lazada"]
 NAMA = ["Budi Santoso", "Siti Rahma", "Andi Wijaya", "Dewi Lestari", "Rizky Pratama", "Putri Ayu",
         "Agus Setiawan", "Nur Aini", "Fajar Nugroho", "Intan Permata", "Yoga Saputra", "Rina Marlina"]
@@ -53,7 +56,7 @@ EKSPEDISI = [("JNE", "REG"), ("J&T Express", "EZ"), ("SiCepat", "BEST"), ("Anter
 
 
 class Command(BaseCommand):
-    help = "Isi database dengan data contoh (menghapus data lama di 11 tabel)."
+    help = "Isi database dengan data contoh (menghapus data lama di 12 tabel)."
 
     @transaction.atomic
     def handle(self, *args, **opts):
@@ -61,7 +64,7 @@ class Command(BaseCommand):
         today = date(2026, 12, 13)
 
         # Wipe children first so PROTECT foreign keys don't block.
-        for model in [m.MutasiTagihan, m.Pengiriman, m.DetailPesanan, m.Pesanan, m.DetailInbound,
+        for model in [m.MutasiTagihan, m.Pengiriman, m.KomponenBundle, m.DetailPesanan, m.Pesanan, m.DetailInbound,
                       m.Inbound, m.Inventaris, m.Produk, m.TokoIntegrasi, m.Gudang, m.Seller]:
             model.objects.all().delete()
 
@@ -86,6 +89,19 @@ class Command(BaseCommand):
                     id_produk=f"PRD-{p:03}", seller=s, sku_kode=sku, nama_produk=nama, berat_gram=berat,
                     panjang_cm=pj, lebar_cm=lb, tinggi_cm=tg, kategori=kat, is_bundling=bundling))
 
+        # A bundle has no stock of its own: it is made of its components.
+        by_sku = {pr.sku_kode: pr for pr in produk}
+        resep = {}  # bundle produk -> [(component produk, qty per bundle)]
+        for sku, parts in BUNDLES.items():
+            bundle = by_sku[sku]
+            for part_sku, qty in parts:
+                m.KomponenBundle.objects.create(bundle=bundle, komponen=by_sku[part_sku], qty=qty)
+            resep[bundle] = [(by_sku[ps], q) for ps, q in parts]
+
+        def stock_lines(pr, qty):
+            """The stock rows one order line touches: a bundle line touches its components."""
+            return [(part, qty * q) for part, q in resep[pr]] if pr.is_bundling else [(pr, qty)]
+
         # Inbound: each seller sends stock to 1-2 warehouses, QC'd on arrival.
         stock = {}  # (gudang, produk) -> stok fisik
         ib = di = 0
@@ -96,7 +112,7 @@ class Command(BaseCommand):
                 inbound = m.Inbound.objects.create(
                     id_inbound=f"INB-{ib:03}", seller=s, gudang=g, tanggal_kirim=kirim,
                     tanggal_diterima=kirim + timedelta(days=rnd.randint(1, 4)), status_inbound="QC Selesai")
-                for pr in [x for x in produk if x.seller_id == s.id_seller]:
+                for pr in [x for x in produk if x.seller_id == s.id_seller and not x.is_bundling]:
                     di += 1
                     kirim_qty = rnd.choice([50, 100, 150, 200])
                     rusak = rnd.randint(0, 5)
@@ -116,7 +132,12 @@ class Command(BaseCommand):
             s = rnd.choice(sellers)
             stocked = [(g, pr) for (g, pr) in stock if pr.seller_id == s.id_seller]
             g = rnd.choice(stocked)[0]
-            items = rnd.sample([pr for (gg, pr) in stocked if gg == g], k=rnd.randint(1, 2))
+            # Sellable here: stocked singles, plus bundles whose components are all stocked here.
+            here = {pr for (gg, pr) in stocked if gg == g}
+            sellable = sorted(here | {b for b in resep if b.seller_id == s.id_seller
+                                      and all(part in here for part, _ in resep[b])},
+                              key=lambda pr: pr.id_produk)
+            items = rnd.sample(sellable, k=min(len(sellable), rnd.randint(1, 2)))
             od += 1
             status = rnd.choices(["Baru", "Diproses", "Dikemas", "Dikirim", "Selesai", "Dibatalkan"],
                                  weights=[3, 3, 2, 4, 6, 1])[0]
@@ -133,10 +154,11 @@ class Command(BaseCommand):
                 harga = Decimal(rnd.choice([25000, 45000, 79000, 120000, 185000, 249000]))
                 m.DetailPesanan.objects.create(id_detail_pesanan=f"DPS-{dod:04}", pesanan=order, produk=pr,
                                              jumlah=qty, harga_satuan=harga)
-                if status in ("Baru", "Diproses", "Dikemas"):
-                    booked[(g, pr)] = booked.get((g, pr), 0) + qty   # reserved, not yet out
-                elif status in ("Dikirim", "Selesai"):
-                    stock[(g, pr)] -= qty                             # physically left the warehouse
+                for part, n in stock_lines(pr, qty):
+                    if status in ("Baru", "Diproses", "Dikemas"):
+                        booked[(g, part)] = booked.get((g, part), 0) + n   # reserved, not yet out
+                    elif status in ("Dikirim", "Selesai"):
+                        stock[(g, part)] -= n                             # physically left the warehouse
             if status in ("Dikemas", "Dikirim", "Selesai"):
                 kr += 1
                 eksp, layanan = rnd.choice(EKSPEDISI)
@@ -154,7 +176,8 @@ class Command(BaseCommand):
                                        ("Biaya Packing", Decimal("2000") if order.opsi_packing == "Standar" else Decimal("5000")),
                                        ("Ongkir", ongkir)]:
                     mt += 1
-                    m.MutasiTagihan.objects.create(id_mutasi=f"MUT-{mt:04}", seller=s, pesanan=order,
+                    # An order fee belongs to the Pesanan only (its Seller is reached via Toko).
+                    m.MutasiTagihan.objects.create(id_mutasi=f"MUT-{mt:04}", pesanan=order,
                                                    jenis_mutasi=jenis, nominal=-nominal,
                                                    tanggal_transaksi=order.tanggal_pesanan)
 
@@ -174,7 +197,7 @@ class Command(BaseCommand):
             m.MutasiTagihan.objects.create(id_mutasi=f"MUT-{mt:04}", seller=s, jenis_mutasi="Top Up Deposit",
                                            nominal=Decimal("1000000"), tanggal_transaksi=today - timedelta(days=45))
 
-        for model in [m.Seller, m.TokoIntegrasi, m.Gudang, m.Produk, m.Inventaris, m.Inbound,
+        for model in [m.Seller, m.TokoIntegrasi, m.Gudang, m.Produk, m.KomponenBundle, m.Inventaris, m.Inbound,
                       m.DetailInbound, m.Pesanan, m.DetailPesanan, m.Pengiriman, m.MutasiTagihan]:
             self.stdout.write(f"{model._meta.db_table:16} {model.objects.count():4} baris")
         self.stdout.write(self.style.SUCCESS("Seed selesai."))

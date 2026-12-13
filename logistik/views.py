@@ -24,6 +24,25 @@ def _table(slug):
     return TABLES[slug]
 
 
+PK_SEP = "~"  # joins the parts of a composite key in a URL, e.g. PRD-003~PRD-001
+
+
+def _pk_url(obj):
+    """The row's key as one URL segment."""
+    if obj._meta.is_composite_pk:
+        return PK_SEP.join(str(v) for v in obj.pk)
+    return obj.pk
+
+
+def _get(model, pk):
+    if model._meta.is_composite_pk:
+        parts = pk.split(PK_SEP)
+        if len(parts) != len(model._meta.pk.fields):
+            raise Http404("Kunci tidak valid")
+        pk = tuple(parts)
+    return get_object_or_404(model, pk=pk)
+
+
 def _cell(obj, name):
     """Return (text, link) for one column of one row."""
     try:
@@ -34,7 +53,7 @@ def _cell(obj, name):
         target = getattr(obj, name)
         if target is None:
             return ("-", None)
-        return (str(target), ("detail", SLUG_BY_MODEL[type(target)], target.pk))
+        return (str(target), ("detail", SLUG_BY_MODEL[type(target)], _pk_url(target)))
     if field.choices:
         return (getattr(obj, f"get_{name}_display")(), None)
     return (_fmt(getattr(obj, name)), None)
@@ -73,12 +92,14 @@ def _form_class(model, editing):
     Form = modelform_factory(model, fields=fields, widgets=widgets)
     if editing:
         # The primary key is the row's identity: show it, but don't allow changing it.
-        pk_name = model._meta.pk.name
+        pk = model._meta.pk
+        pk_names = [f.name for f in pk.fields] if model._meta.is_composite_pk else [pk.name]
         base_init = Form.__init__
 
         def __init__(self, *a, **kw):
             base_init(self, *a, **kw)
-            self.fields[pk_name].disabled = True
+            for name in pk_names:
+                self.fields[name].disabled = True
         Form.__init__ = __init__
     return Form
 
@@ -116,7 +137,7 @@ def list_view(request, slug):
             cond |= Q(**{f"{name}__icontains": q})
         qs = qs.filter(cond)
     page = Paginator(qs, 20).get_page(request.GET.get("page"))
-    rows = [(obj.pk, [_cell(obj, c) for c in columns]) for obj in page]
+    rows = [(_pk_url(obj), [_cell(obj, c) for c in columns]) for obj in page]
     headers = [_label(model, c) for c in columns]
     return render(request, "logistik/list.html", {
         "slug": slug, "title": model._meta.verbose_name_plural,
@@ -126,12 +147,14 @@ def list_view(request, slug):
 
 def detail_view(request, slug, pk):
     model, _ = _table(slug)
-    obj = get_object_or_404(model, pk=pk)
-    fields = [(f.verbose_name, _cell(obj, f.name)) for f in model._meta.fields]
+    obj = _get(model, pk)
+    fields = [(f.verbose_name, _cell(obj, f.name)) for f in model._meta.fields
+              if f.editable]  # skips the composite-key pseudo-field; its parts are listed
     fields += [(label, _cell(obj, name)) for name, label in COMPUTED_LABELS.items() if hasattr(obj, name)]
 
     # Child tables (reverse relations), e.g. Seller -> Produk, Pesanan -> Detail Pesanan.
     children = []
+    child_models = [rel.related_model for rel in model._meta.related_objects]
     for rel in model._meta.related_objects:
         child_model = rel.related_model
         if child_model not in SLUG_BY_MODEL:
@@ -142,16 +165,19 @@ def detail_view(request, slug, pk):
             items = child_model.objects.filter(**{rel.field.name: obj})
         else:
             items = getattr(obj, rel.get_accessor_name()).all()
+        title = child_model._meta.verbose_name_plural
+        if child_models.count(child_model) > 1:  # e.g. Produk -> Komponen Bundle, twice
+            title = f"{title} (sebagai {rel.field.verbose_name})"
         children.append({
-            "title": child_model._meta.verbose_name_plural,
+            "title": title,
             "slug": child_slug,
             "fk": rel.field.name,  # used to pre-fill the parent on the "+ Tambah" link
             "can_add": not (rel.one_to_one and items.exists()),
             "headers": [_label(child_model, c) for c in cols],
-            "rows": [(c.pk, [_cell(c, col) for col in cols]) for c in items],
+            "rows": [(_pk_url(c), [_cell(c, col) for col in cols]) for c in items],
         })
     return render(request, "logistik/detail.html", {
-        "slug": slug, "title": model._meta.verbose_name, "obj": obj,
+        "slug": slug, "title": model._meta.verbose_name, "obj": obj, "pk_url": _pk_url(obj),
         "fields": fields, "children": children,
     })
 
@@ -164,8 +190,8 @@ def create_view(request, slug):
     form = Form(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         obj = form.save()
-        messages.success(request, f"{model._meta.verbose_name} {obj.pk} berhasil ditambahkan.")
-        return redirect("detail", slug=slug, pk=obj.pk)
+        messages.success(request, f"{model._meta.verbose_name} {_pk_url(obj)} berhasil ditambahkan.")
+        return redirect("detail", slug=slug, pk=_pk_url(obj))
     return render(request, "logistik/form.html", {
         "slug": slug, "title": f"Tambah {model._meta.verbose_name}", "form": form,
     })
@@ -173,21 +199,22 @@ def create_view(request, slug):
 
 def update_view(request, slug, pk):
     model, _ = _table(slug)
-    obj = get_object_or_404(model, pk=pk)
+    obj = _get(model, pk)
     Form = _form_class(model, editing=True)
     form = Form(request.POST or None, instance=obj)
     if request.method == "POST" and form.is_valid():
         form.save()
-        messages.success(request, f"{model._meta.verbose_name} {obj.pk} berhasil diubah.")
-        return redirect("detail", slug=slug, pk=obj.pk)
+        messages.success(request, f"{model._meta.verbose_name} {_pk_url(obj)} berhasil diubah.")
+        return redirect("detail", slug=slug, pk=_pk_url(obj))
     return render(request, "logistik/form.html", {
-        "slug": slug, "title": f"Ubah {model._meta.verbose_name} {obj.pk}", "form": form, "obj": obj,
+        "slug": slug, "title": f"Ubah {model._meta.verbose_name} {_pk_url(obj)}", "form": form, "obj": obj,
+        "pk_url": _pk_url(obj),
     })
 
 
 def delete_view(request, slug, pk):
     model, _ = _table(slug)
-    obj = get_object_or_404(model, pk=pk)
+    obj = _get(model, pk)
     if request.method == "POST":
         try:
             obj.delete()
@@ -198,5 +225,5 @@ def delete_view(request, slug, pk):
         messages.success(request, f"{model._meta.verbose_name} {pk} berhasil dihapus.")
         return redirect("list", slug=slug)
     return render(request, "logistik/confirm_delete.html", {
-        "slug": slug, "title": model._meta.verbose_name, "obj": obj,
+        "slug": slug, "title": model._meta.verbose_name, "obj": obj, "pk_url": pk,
     })

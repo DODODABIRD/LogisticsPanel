@@ -1,7 +1,7 @@
 # Panel Logistik (fulfillment / 3PL) — starter
 
 Starter website for the Database Technology final project (Output 5: website with an ORM).
-All 11 tables from the corrected ERD (`/erd/erd_corrected_11_tables.mmd` in the project files) are
+All 12 tables from the ERD (`docs/erd/erd.mmd`) are
 Django ORM models with seed data and working list / detail / create / edit / delete screens.
 
 ## Stack and why
@@ -24,7 +24,7 @@ python -m venv venv
 # Windows:  venv\Scripts\activate      macOS/Linux:  source venv/bin/activate
 pip install -r requirements.txt
 # optional: copy .env.example to .env and set DATABASE_URL to use Supabase instead of SQLite
-python manage.py migrate        # create the 11 tables from the models
+python manage.py migrate        # create the 12 tables from the models
 python manage.py seed           # fill them with sample data (wipes old rows; never run it against Supabase twice)
 python manage.py createsuperuser  # your login: every page needs one
 python manage.py runserver      # open http://127.0.0.1:8000 and log in
@@ -40,7 +40,7 @@ Deploying to Vercel + Supabase: see **[DEPLOY.md](DEPLOY.md)**.
 
 ```
 panel/settings.py                      database (DATABASE_URL or SQLite), language (id), timezone, Vercel settings
-logistik/models.py                     the 11 ORM models = the ERD (Output 3 must match this file)
+logistik/models.py                     the 12 ORM models = the ERD (Output 3 must match this file)
 logistik/migrations/0001_initial.py    generated SQL schema (screenshot for Output 2)
 logistik/migrations/0002_...rls...     turns on Supabase Row Level Security (PostgreSQL only)
 logistik/registry.py                   which tables show in the menu and which columns the list shows

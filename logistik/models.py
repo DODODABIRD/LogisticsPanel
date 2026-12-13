@@ -1,7 +1,7 @@
 """ORM models for the Logistic Panel (fulfillment / 3PL).
 
-One class per table in the corrected 11-table ERD
-(/mnt/project-files/erd/erd_corrected_11_tables.mmd).
+One class per table in the 12-table ERD (docs/erd/erd.mmd).
+docs/erd/erd-vs-models.md records the column-by-column comparison.
 Table and column names match the ERD exactly, so the ERD and the real database
 line up 1:1 for the Day 7 audit.
 
@@ -20,11 +20,16 @@ class Seller(models.Model):
     email = models.EmailField("Email", unique=True)
     no_hp = models.CharField("No. HP", max_length=20)
     # saldo_deposit is NOT stored (it was removed in the corrected ERD because it
-    # can be derived): it is the sum of this seller's MUTASI_TAGIHAN rows.
+    # can be derived): it is the sum of this seller's MUTASI_TAGIHAN rows, i.e.
+    # its own top-ups plus the fees charged on its Pesanan.
+
+    def mutasi_semua(self):
+        return MutasiTagihan.objects.filter(
+            models.Q(seller=self) | models.Q(pesanan__toko__seller=self))
 
     @property
     def saldo_deposit(self):
-        return self.mutasi.aggregate(s=models.Sum("nominal"))["s"] or Decimal("0")
+        return self.mutasi_semua().aggregate(s=models.Sum("nominal"))["s"] or Decimal("0")
 
     class Meta:
         db_table = "seller"
@@ -108,8 +113,63 @@ class Produk(models.Model):
             models.UniqueConstraint(fields=["seller", "sku_kode"], name="uniq_sku_per_seller")
         ]
 
+    def clean(self):
+        # ERD: a bundling Produk has no INVENTARIS or DETAIL_INBOUND rows; its stock
+        # comes from its KOMPONEN_BUNDLE components.
+        if not self._state.adding:
+            if self.is_bundling and (self.inventaris.exists() or self.detail_inbound.exists()):
+                raise ValidationError(
+                    "Produk ini masih punya Inventaris atau Detail Inbound, jadi tidak bisa dijadikan bundling.")
+            if not self.is_bundling and self.komponen.exists():
+                raise ValidationError(
+                    "Produk ini masih punya Komponen Bundle, jadi harus tetap bundling.")
+
     def __str__(self):
         return f"{self.sku_kode} - {self.nama_produk}"
+
+
+def _tolak_bundling(produk):
+    if produk is not None and produk.is_bundling:
+        raise ValidationError({"produk": "Produk bundling tidak punya stok sendiri; pakai produk komponennya."})
+
+
+class KomponenBundle(models.Model):
+    """One component of a bundling Produk: how many units go into 1 bundle."""
+    pk = models.CompositePrimaryKey("bundle", "komponen")
+    bundle = models.ForeignKey(
+        Produk, on_delete=models.CASCADE, db_column="id_bundle",
+        related_name="komponen", verbose_name="Produk Bundle",
+    )
+    komponen = models.ForeignKey(
+        Produk, on_delete=models.PROTECT, db_column="id_komponen",
+        related_name="dipakai_di_bundle", verbose_name="Produk Komponen",
+    )
+    qty = models.PositiveIntegerField("Qty per Bundle")
+
+    class Meta:
+        db_table = "komponen_bundle"
+        ordering = ["bundle", "komponen"]
+        verbose_name = "Komponen Bundle"
+        verbose_name_plural = "Komponen Bundle"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(qty__gt=0), name="komponen_qty_positif")
+        ]
+
+    def clean(self):
+        errors = {}
+        bundle = self.bundle if self.bundle_id else None
+        komponen = self.komponen if self.komponen_id else None
+        if bundle and not bundle.is_bundling:
+            errors["bundle"] = "Produk bundle harus produk bundling."
+        if komponen and komponen.is_bundling:
+            errors["komponen"] = "Komponen tidak boleh produk bundling."
+        if bundle and komponen and bundle.seller_id != komponen.seller_id:  # GUESS: same seller
+            errors["komponen"] = "Komponen harus milik seller yang sama dengan bundle."
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"{self.bundle_id} ← {self.komponen_id} x{self.qty}"
 
 
 class Inventaris(models.Model):
@@ -140,6 +200,7 @@ class Inventaris(models.Model):
         ]
 
     def clean(self):
+        _tolak_bundling(self.produk if self.produk_id else None)
         if self.stok_booked is not None and self.stok_fisik is not None \
                 and self.stok_booked > self.stok_fisik:
             raise ValidationError("Stok booked tidak boleh melebihi stok fisik.")
@@ -207,6 +268,7 @@ class DetailInbound(models.Model):
         ]
 
     def clean(self):
+        _tolak_bundling(self.produk if self.produk_id else None)
         # GUESS: lolos QC + rusak must not exceed what was sent
         if None not in (self.jumlah_dikirim, self.jumlah_lolos_qc, self.jumlah_rusak) \
                 and self.jumlah_lolos_qc + self.jumlah_rusak > self.jumlah_dikirim:
@@ -329,13 +391,15 @@ class MutasiTagihan(models.Model):
     ]  # GUESS
 
     id_mutasi = models.CharField("ID Mutasi", max_length=20, primary_key=True)
+    # Exactly one of seller / pesanan (see docs/adr/0001): a top-up or storage fee
+    # belongs to a Seller; an order fee belongs to a Pesanan (and through its Toko
+    # to the Seller).
     seller = models.ForeignKey(
-        Seller, on_delete=models.CASCADE, db_column="id_seller",
+        Seller, on_delete=models.CASCADE, null=True, blank=True, db_column="id_seller",
         related_name="mutasi", verbose_name="Seller",
     )
-    # Optional: a deposit top-up or storage fee has no pesanan
     pesanan = models.ForeignKey(
-        Pesanan, on_delete=models.SET_NULL, null=True, blank=True, db_column="id_pesanan",
+        Pesanan, on_delete=models.PROTECT, null=True, blank=True, db_column="id_pesanan",
         related_name="mutasi", verbose_name="Pesanan",
     )
     jenis_mutasi = models.CharField("Jenis Mutasi", max_length=30, choices=JENIS)
@@ -348,10 +412,18 @@ class MutasiTagihan(models.Model):
         ordering = ["-tanggal_transaksi", "id_mutasi"]
         verbose_name = "Mutasi Tagihan"
         verbose_name_plural = "Mutasi Tagihan"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(seller__isnull=False, pesanan__isnull=True)
+                | models.Q(seller__isnull=True, pesanan__isnull=False),
+                name="mutasi_tepat_satu_pemilik",
+            )
+        ]
 
     def clean(self):
-        if self.pesanan_id and self.seller_id and self.pesanan.toko.seller_id != self.seller_id:
-            raise ValidationError("Pesanan ini bukan milik seller yang dipilih.")
+        if bool(self.seller_id) == bool(self.pesanan_id):
+            raise ValidationError(
+                "Isi tepat satu: Seller (untuk top up / biaya umum) atau Pesanan (untuk biaya pesanan).")
 
     def __str__(self):
         return f"{self.id_mutasi} {self.jenis_mutasi} {self.nominal}"

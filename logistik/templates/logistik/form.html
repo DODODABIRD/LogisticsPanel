@@ -13,6 +13,6 @@
   </div>
   {% endfor %}
   <button class="btn primary" type="submit">Simpan</button>
-  <a class="btn" href="{% if obj %}{% url 'detail' slug obj.pk %}{% else %}{% url 'list' slug %}{% endif %}">Batal</a>
+  <a class="btn" href="{% if obj %}{% url 'detail' slug pk_url %}{% else %}{% url 'list' slug %}{% endif %}">Batal</a>
 </form>
 {% endblock %}

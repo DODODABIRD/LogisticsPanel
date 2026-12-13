@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from . import models as m
 from .registry import TABLES
+from .views import _pk_url
 
 # Test-only account; real accounts are created by hand, never in code.
 STAFF = {"username": "staf-uji", "password": "uji-Sandi-123"}
@@ -18,7 +19,7 @@ def panel_urls():
     """Every panel page: the dashboard plus each table's list/create/detail/update/delete."""
     yield reverse("dashboard")
     for slug, (model, _) in TABLES.items():
-        pk = model.objects.first().pk
+        pk = _pk_url(model.objects.first())
         yield reverse("list", args=[slug])
         yield reverse("create", args=[slug])
         for name in ("detail", "update", "delete"):
@@ -37,7 +38,7 @@ class CrudPagesTest(TestCase):
     def test_every_page_opens(self):
         self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
         for slug, (model, _) in TABLES.items():
-            pk = model.objects.first().pk
+            pk = _pk_url(model.objects.first())
             for url in [reverse("list", args=[slug]), reverse("list", args=[slug]) + "?q=a",
                         reverse("create", args=[slug]), reverse("detail", args=[slug, pk]),
                         reverse("update", args=[slug, pk]), reverse("delete", args=[slug, pk])]:
@@ -71,9 +72,64 @@ class CrudPagesTest(TestCase):
 
     def test_computed_values(self):
         s = m.Seller.objects.get(pk="SLR-001")
-        self.assertEqual(s.saldo_deposit, sum(x.nominal for x in s.mutasi.all()))
+        top_ups = sum(x.nominal for x in s.mutasi.all())
+        order_fees = sum(x.nominal for x in m.MutasiTagihan.objects.filter(pesanan__toko__seller=s))
+        self.assertTrue(order_fees)  # the seed charges fees on SLR-001's orders
+        self.assertEqual(s.saldo_deposit, top_ups + order_fees)
         i = m.Inventaris.objects.first()
         self.assertEqual(i.stok_siap_jual, i.stok_fisik - i.stok_booked)
+
+    def test_mutasi_needs_exactly_one_owner(self):
+        pesanan = m.Pesanan.objects.first()
+        base = {"jenis_mutasi": "Biaya Penyimpanan", "nominal": "-5000", "tanggal_transaksi": "2026-12-13"}
+        for i, owners in enumerate([{"seller": pesanan.toko.seller_id, "pesanan": pesanan.pk}, {}]):
+            with self.subTest(owners=owners):
+                r = self.client.post(reverse("create", args=["mutasi"]), {"id_mutasi": f"MUT-X{i}", **base, **owners})
+                self.assertEqual(r.status_code, 200)
+                self.assertContains(r, "Isi tepat satu")
+                self.assertFalse(m.MutasiTagihan.objects.filter(pk=f"MUT-X{i}").exists())
+
+    def test_bundle_has_no_stock_of_its_own(self):
+        bundle = m.Produk.objects.filter(is_bundling=True).first()
+        r = self.client.post(reverse("create", args=["inventaris"]), {
+            "id_inventaris": "INV-X", "gudang": m.Gudang.objects.first().pk, "produk": bundle.pk,
+            "stok_fisik": 10, "stok_booked": 0})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Produk bundling tidak punya stok sendiri")
+        self.assertFalse(m.Inventaris.objects.filter(pk="INV-X").exists())
+
+    def test_bundle_component_cannot_be_a_bundle(self):
+        bundle = m.Produk.objects.filter(is_bundling=True).first()
+        other = m.Produk.objects.create(
+            id_produk="PRD-X", seller=bundle.seller, sku_kode="X-BNDL", nama_produk="Bundle lain",
+            berat_gram=1, panjang_cm=1, lebar_cm=1, tinggi_cm=1, kategori="Lain", is_bundling=True)
+        r = self.client.post(reverse("create", args=["komponen-bundle"]),
+                             {"bundle": bundle.pk, "komponen": other.pk, "qty": 1})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Komponen tidak boleh produk bundling")
+        self.assertFalse(m.KomponenBundle.objects.filter(bundle=bundle, komponen=other).exists())
+
+    def test_create_update_delete_komponen_bundle(self):
+        bundle = m.Produk.objects.filter(is_bundling=True).first()
+        part = m.Produk.objects.create(
+            id_produk="PRD-X", seller=bundle.seller, sku_kode="X-TAS", nama_produk="Tas Kain",
+            berat_gram=50, panjang_cm=30, lebar_cm=20, tinggi_cm=1, kategori="Lain")
+        key = f"{bundle.pk}~{part.pk}"
+        r = self.client.post(reverse("create", args=["komponen-bundle"]),
+                             {"bundle": bundle.pk, "komponen": part.pk, "qty": 3})
+        self.assertRedirects(r, reverse("detail", args=["komponen-bundle", key]))
+        self.client.post(reverse("update", args=["komponen-bundle", key]),
+                         {"bundle": bundle.pk, "komponen": part.pk, "qty": 5})
+        self.assertEqual(m.KomponenBundle.objects.get(bundle=bundle, komponen=part).qty, 5)
+        self.client.post(reverse("delete", args=["komponen-bundle", key]))
+        self.assertFalse(m.KomponenBundle.objects.filter(bundle=bundle, komponen=part).exists())
+
+    def test_produk_detail_lists_its_bundle_components(self):
+        bundle = m.Produk.objects.filter(is_bundling=True).first()
+        r = self.client.get(reverse("detail", args=["produk", bundle.pk]))
+        self.assertContains(r, "Komponen Bundle (sebagai Produk Bundle)")
+        self.assertContains(r, "Komponen Bundle (sebagai Produk Komponen)")
+        self.assertContains(r, f"?bundle={bundle.pk}")
 
     def test_pages_show_who_is_logged_in(self):
         r = self.client.get(reverse("dashboard"))

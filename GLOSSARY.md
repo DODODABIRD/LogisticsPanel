@@ -25,8 +25,12 @@ _Avoid_: Customer, buyer, end user
 ### Goods and stock
 
 **Produk**:
-One item a **Seller** sells, identified by its SKU within that **Seller**. A bundling Produk is sold as a set.
+One item a **Seller** sells, identified by its SKU within that **Seller**. A bundling Produk is sold as a set of other Produk (its **Komponen Bundle**) and has no **Inventaris** or **Detail Inbound** of its own.
 _Avoid_: Item, SKU, article
+
+**Komponen Bundle**:
+One non-bundling **Produk** inside a bundling **Produk**, with how many units go into one bundle. Selling a bundle books stock on its components.
+_Avoid_: Bundle item, kit part, BOM line
 
 **Inventaris**:
 The stock of one **Produk** in one **Gudang**.
@@ -69,9 +73,9 @@ _Avoid_: Shipment, delivery, dispatch
 ### Money
 
 **Mutasi Tagihan**:
-One entry in a **Seller**'s billing ledger: a deposit top-up (money in) or a fee charged by the operator (money out), optionally tied to a **Pesanan**.
+One entry in a **Seller**'s billing ledger: a deposit top-up (money in) or a fee charged by the operator (money out). It belongs to exactly one of a **Seller** (top-ups, storage fees) or a **Pesanan** (order fees, which reach the Seller through the Pesanan's **Toko Integrasi**).
 _Avoid_: Transaction, invoice, charge, payment
 
 **Saldo Deposit**:
-A **Seller**'s current balance: the sum of all its **Mutasi Tagihan**.
+A **Seller**'s current balance: the sum of its own **Mutasi Tagihan** plus those of its **Pesanan**.
 _Avoid_: Balance, wallet, credit

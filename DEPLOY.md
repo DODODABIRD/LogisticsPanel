@@ -36,14 +36,14 @@ copy .env.example .env               # macOS/Linux: cp .env.example .env  (skip 
 Open `.env` and set `DATABASE_URL` to the **Session pooler** string (port 5432). Then:
 
 ```bash
-python manage.py migrate             # creates the 11 tables (+ Django's own) in Supabase
+python manage.py migrate             # creates the 12 tables (+ Django's own) in Supabase
 python manage.py seed                # sample data: run this ONCE, see the warning below
 python manage.py createsuperuser     # your own login (required: every page needs one)
 python manage.py runserver           # log in at http://127.0.0.1:8000 and check it shows Supabase data
 ```
 
 > ⚠️ **Never run `seed` against Supabase again after the first time.** It deletes every row in all
-> 11 tables before inserting the sample data, so it would wipe everything the team has entered.
+> 12 tables before inserting the sample data, so it would wipe everything the team has entered.
 > Before running `seed` on your laptop, check that `DATABASE_URL` in your `.env` is empty (SQLite).
 
 In Supabase → **Table Editor** you should now see `seller`, `pesanan`, `inventaris` and the rest.
@@ -93,7 +93,7 @@ Changing the schema later: edit `models.py`, run `makemigrations` and `migrate` 
 
 - [ ] Opening the site while logged out shows the **Masuk** (login) page, not the dashboard
 - [ ] A wrong password shows "Username atau password salah"; your real account logs you in
-- [ ] Dashboard loads, the menu shows 11 tables, and your username shows at the bottom of the menu
+- [ ] Dashboard loads, the menu shows 12 tables, and your username shows at the bottom of the menu
 - [ ] Page styling (CSS) loads on the login page and the dashboard
 - [ ] Each list page opens; search works
 - [ ] Add a Gudang, edit it, delete it

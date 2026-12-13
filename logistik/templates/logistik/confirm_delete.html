@@ -6,7 +6,7 @@
   <p>Yakin ingin menghapus <strong>{{ obj }}</strong>? Data turunan yang memakai CASCADE ikut terhapus.</p>
   <form method="post">{% csrf_token %}
     <button class="btn danger" type="submit">Ya, hapus</button>
-    <a class="btn" href="{% url 'detail' slug obj.pk %}">Batal</a>
+    <a class="btn" href="{% url 'detail' slug pk_url %}">Batal</a>
   </form>
 </div>
 {% endblock %}

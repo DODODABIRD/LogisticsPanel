@@ -1,0 +1,116 @@
+erDiagram
+    SELLER ||--o{ TOKO_INTEGRASI : memiliki
+    SELLER ||--o{ PRODUK : mempunyai
+    SELLER ||--o{ INBOUND : mengirim
+    SELLER |o--o{ MUTASI_TAGIHAN : memiliki
+    GUDANG ||--o{ INVENTARIS : menyimpan
+    GUDANG ||--o{ INBOUND : menerima
+    GUDANG ||--o{ PESANAN : memproses
+    PRODUK ||--o{ INVENTARIS : tersimpan_di
+    PRODUK ||--o{ DETAIL_INBOUND : ada_di
+    PRODUK ||--o{ DETAIL_PESANAN : ada_di
+    TOKO_INTEGRASI ||--o{ PESANAN : menghasilkan
+    INBOUND ||--|{ DETAIL_INBOUND : memiliki
+    PESANAN ||--|{ DETAIL_PESANAN : memiliki
+    PESANAN ||--o| PENGIRIMAN : dikirim_via
+    PESANAN |o--o{ MUTASI_TAGIHAN : dikenai_biaya
+    PRODUK ||--o{ KOMPONEN_BUNDLE : terdiri_dari
+    PRODUK ||--o{ KOMPONEN_BUNDLE : menjadi_komponen
+
+    SELLER {
+        string id_seller PK
+        string nama_bisnis
+        string email "unique"
+        string no_hp
+    }
+    TOKO_INTEGRASI {
+        string id_toko PK
+        string id_seller FK
+        string platform
+        string nama_toko
+        string api_token
+        string status_koneksi
+    }
+    GUDANG {
+        string id_gudang PK
+        string nama_gudang
+        string kota
+        string alamat_lengkap
+        int kapasitas_rak
+    }
+    PRODUK {
+        string id_produk PK
+        string id_seller FK
+        string sku_kode "unique per seller"
+        string nama_produk
+        int berat_gram
+        int panjang_cm
+        int lebar_cm
+        int tinggi_cm
+        string kategori
+        boolean is_bundling "true = no INVENTARIS or INBOUND rows"
+    }
+    INVENTARIS {
+        string id_inventaris PK
+        string id_gudang FK "unique with id_produk"
+        string id_produk FK
+        int stok_fisik
+        int stok_booked
+    }
+    INBOUND {
+        string id_inbound PK
+        string id_seller FK
+        string id_gudang FK
+        date tanggal_kirim
+        date tanggal_diterima "nullable"
+        string status_inbound
+    }
+    DETAIL_INBOUND {
+        string id_detail_inbound PK
+        string id_inbound FK "unique with id_produk"
+        string id_produk FK
+        int jumlah_dikirim
+        int jumlah_lolos_qc
+        int jumlah_rusak
+    }
+    PESANAN {
+        string id_pesanan PK
+        string id_toko FK
+        string id_gudang FK
+        string no_invoice_marketplace "unique per toko"
+        string nama_penerima
+        string alamat_penerima
+        date tanggal_pesanan
+        string opsi_packing
+        string status_pesanan
+    }
+    DETAIL_PESANAN {
+        string id_detail_pesanan PK
+        string id_pesanan FK "unique with id_produk"
+        string id_produk FK
+        int jumlah
+        decimal harga_satuan
+    }
+    PENGIRIMAN {
+        string id_pengiriman PK
+        string id_pesanan FK "unique"
+        string nama_ekspedisi
+        string layanan
+        string no_resi
+        decimal ongkir
+        string status_pengiriman
+        datetime waktu_handover "nullable"
+    }
+    MUTASI_TAGIHAN {
+        string id_mutasi PK
+        string id_seller FK "nullable, exactly one of id_seller or id_pesanan"
+        string id_pesanan FK "nullable, exactly one of id_seller or id_pesanan"
+        string jenis_mutasi
+        decimal nominal "signed"
+        date tanggal_transaksi
+    }
+    KOMPONEN_BUNDLE {
+        string id_bundle PK, FK "PRODUK with is_bundling = true"
+        string id_komponen PK, FK "PRODUK with is_bundling = false"
+        int qty "per 1 bundle, > 0"
+    }
