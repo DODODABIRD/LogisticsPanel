@@ -8,7 +8,7 @@ The Panel Logistik starter already works on one laptop: all 11 ERD tables exist 
 
 ## Solution
 
-The panel runs at one public `*.vercel.app` URL, backed by one shared Supabase PostgreSQL database in Singapore, and every page sits behind a staff login. Every teammate gets their own account and sees the same live data, seeded with the placeholder rows so every screen has something to show. The project lead is the only superuser and manages the other accounts through Django's admin. The repo is private. The env template and deploy guide are accurate, so any teammate can run the panel locally against SQLite or against Supabase. The corrected ERD is committed to the repo and checked table by table against the models, but that check doesn't block going live.
+The panel runs at one public `*.vercel.app` URL, backed by one shared Supabase PostgreSQL database in Singapore, and every page sits behind a staff login. Every teammate gets their own account and sees the same live data, seeded with the placeholder rows so every screen has something to show. The project lead is the only superuser and manages the other accounts through Django's admin. The repo stays public. The env template and deploy guide are accurate, so any teammate can run the panel locally against SQLite or against Supabase. The corrected ERD is committed to the repo and checked table by table against the models, but that check doesn't block going live.
 
 ## User Stories
 
@@ -33,7 +33,7 @@ The panel runs at one public `*.vercel.app` URL, backed by one shared Supabase P
 19. As the panel administrator, I want teammates' accounts to be regular (non-superuser) accounts, so that a teammate can't accidentally delete other users.
 20. As the panel administrator, I want Django's admin to keep working at its usual URL, so that I can manage accounts and inspect rows.
 21. As the panel administrator, I want no passwords stored in the repo or the seed data, so that a leaked repo doesn't leak logins.
-22. As the panel administrator, I want the GitHub repo to be private, so that other groups can't copy our work.
+22. As the panel administrator, I want the GitHub repo to stay public, so that it stays open to read (decided 2026-12-13: it is never made private).
 23. As the panel administrator, I want every push to `main` to redeploy the live site automatically, so that shipping a fix takes no extra steps.
 24. As the panel administrator, I want the live site to fail loudly at startup if its secret key isn't configured, so that it never runs in production with the insecure development key.
 25. As the panel administrator, I want debug pages off on the live site by default, so that stack traces and settings aren't shown to visitors.
@@ -65,9 +65,9 @@ The panel runs at one public `*.vercel.app` URL, backed by one shared Supabase P
 - **Database:** one Supabase project in Southeast Asia (Singapore), matching the Vercel function region. The laptop uses the session pooler (port 5432) for `migrate` and `seed`; Vercel uses the transaction pooler (port 6543). The existing settings already handle the transaction-pooler constraints, and the existing RLS migration locks the REST API.
 - **Live data:** the live database is seeded once with the placeholder data. After that, `seed` must never be run against Supabase again, because it wipes all 11 tables.
 - **Hosting:** Vercel imports the GitHub repo and detects Django on its own. The production environment needs `DATABASE_URL` (6543) and `SECRET_KEY`.
-- **Who does what:** the administrator does the steps that need their accounts, plus all git commits and pushes: create the Supabase project, paste the session-pooler URL into `.env`, create the superuser, commit and push, import the repo into Vercel and set its env vars, invite teammates on GitHub. The agent does the rest: env files, login wall, tests, doc fixes, `migrate`/`seed` against Supabase, making the repo private, and the live checks.
+- **Who does what:** the administrator does the steps that need their accounts, plus all git commits and pushes: create the Supabase project, paste the session-pooler URL into `.env`, create the superuser, commit and push, import the repo into Vercel and set its env vars, invite teammates on GitHub. The agent does the rest: env files, login wall, tests, doc fixes, `migrate`/`seed` against Supabase, and the live checks.
 - **Git flow:** all work goes directly to `main`; there are no feature branches or PRs. The agent never commits or pushes: it leaves changes in the working tree, and the administrator commits and pushes. Once Vercel is connected, every push to `main` is a production deploy.
-- **Repo visibility:** switch the GitHub repo to private.
+- **Repo visibility:** the GitHub repo stays public and is never made private (administrator's decision, 2026-12-13). Secrets stay out of it: `.env` is gitignored and no accounts or passwords are committed.
 - **Deploy guide:** remove the nonexistent `website` folder step and the placeholder repo URL, and add the never-re-seed warning, the account-creation steps and the login checks in the live checklist.
 - **ERD:** the corrected ERD file goes into the repo under a docs folder. The table-by-table comparison against the models is its own piece of work and doesn't block going live.
 - **Vocabulary:** Indonesian domain terms from the ERD are canonical (see `GLOSSARY.md`).

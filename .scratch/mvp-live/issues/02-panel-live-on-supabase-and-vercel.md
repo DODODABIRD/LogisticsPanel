@@ -7,7 +7,7 @@ This ticket is done jointly. The administrator does the steps that need their ac
 1. **Administrator:** creates the Supabase project (region Southeast Asia / Singapore, a database password of letters and digits only) and pastes the session-pooler connection string (port 5432) into the local `.env`.
 2. **Agent:** runs `migrate` and then `seed` once against Supabase, and confirms that all 11 tables exist, have rows, and that Row Level Security is on.
 3. **Administrator:** creates the superuser against Supabase interactively.
-4. **Agent:** switches the GitHub repo to private (after confirming with the administrator). **Administrator:** commits and pushes ticket 01's work to `main`.
+4. **Administrator:** commits and pushes ticket 01's work to `main`. The repo stays public (decided 2026-12-13).
 5. **Administrator:** imports the repo into Vercel and sets `DATABASE_URL` (transaction pooler, port 6543) and `SECRET_KEY` (a production value, not the one in the local `.env`) before the first deploy.
 6. **Agent:** runs the live checklist from `DEPLOY.md` against the production URL and reports each result.
 7. **Administrator:** creates a regular account for each teammate in `/admin/` and invites them as GitHub collaborators.
@@ -16,12 +16,12 @@ This ticket is done jointly. The administrator does the steps that need their ac
 
 **Status:** ready-for-human
 
-- [ ] The Supabase project exists in Singapore, and the session-pooler URL is in the local `.env` (never committed).
-- [ ] `migrate` has been applied to Supabase, and all 11 tables are visible in the Supabase Table Editor.
-- [ ] Supabase has been seeded exactly once, and every table has rows.
-- [ ] The Supabase Security Advisor shows no "RLS disabled" errors.
-- [ ] A superuser exists in the live database for the administrator.
-- [ ] The GitHub repo is private.
+- [x] The Supabase project exists in Singapore, and its URL is in the local `.env` (never committed). The direct connection is used instead of the session pooler, see Comments.
+- [x] `migrate` has been applied to Supabase, and all 11 tables are visible in the Supabase Table Editor.
+- [x] Supabase has been seeded exactly once, and every table has rows.
+- [x] The Supabase Security Advisor shows no "RLS disabled" errors.
+- [x] A superuser exists in the live database for the administrator.
+- [x] Ticket 01's work is pushed to `main` (commit `53d401e`). The repo stays public.
 - [ ] Vercel deploys `main` to production with `DATABASE_URL` (6543) and `SECRET_KEY` set, and debug off.
 - [ ] Live checklist passes at the production URL:
   - a logged-out visit redirects to login
@@ -35,3 +35,14 @@ This ticket is done jointly. The administrator does the steps that need their ac
   - logout works
   - `/admin/` login works
 - [ ] Every teammate has their own regular (non-superuser) account and a GitHub collaborator invite.
+
+## Comments
+
+**2026-12-13 (agent):** Steps 1 and 2 are done. Supabase project `dfrblwqgbololzpuvyqi` runs PostgreSQL 17.
+- `.env` uses the **direct connection** (`db.<ref>.supabase.co:5432`), not the session pooler. The direct connection is IPv6-only, but this laptop reaches it. If another network fails, switch to the session-pooler string. Vercel still needs the **transaction pooler** (6543), because Vercel is IPv4-only.
+- `migrate`: all 20 migrations applied, including `logistik.0002_enable_rls_supabase`.
+- `seed`: run **once**. Row counts: seller 5, toko_integrasi 10, gudang 3, produk 14, inventaris 25, inbound 10, detail_inbound 25, pesanan 30, detail_pesanan 48, pengiriman 19, mutasi_tagihan 62. **Never run `seed` against Supabase again.**
+- RLS: per `pg_class`, Row Level Security is on for all 21 tables in `public` (the 11 logistik tables plus Django's own), with 0 policies, so the public REST API gets no rows. The Security Advisor tick is left for the administrator to confirm in the dashboard. An extra live REST check with the publishable key was blocked by the agent's permission mode and wasn't run.
+- `auth_user` is empty: step 3 (the superuser) is next.
+
+**2026-12-13 (agent):** Step 3 is done. The administrator confirmed that the Security Advisor shows no "RLS disabled" errors and created the superuser `orlando` in a normal terminal (`createsuperuser` can't run through Claude Code's `!` prefix, because that has no stdin). The agent checked in Supabase: `orlando` is the only user, and is a superuser, staff and active. Next: step 5 (Vercel import + env vars), then step 6 (live checklist).

@@ -50,11 +50,11 @@ In Supabase → **Table Editor** you should now see `seller`, `pesanan`, `invent
 Migration `0002` turns on Row Level Security for every table, so Supabase's public REST API can't
 read or change them; only the website can. The Security Advisor should show no "RLS disabled" errors.
 
-## 3. Make the GitHub repo private
+## 3. Add teammates to the GitHub repo
 
-The code lives at **https://github.com/DODODABIRD/LogisticsPanel**. Make it private
-(GitHub → repo → **Settings** → **Danger Zone** → **Change visibility** → Private), then add the teammates
-under **Settings** → **Collaborators** so they can still pull and push.
+The code lives at **https://github.com/DODODABIRD/LogisticsPanel**. It stays public;
+never make it private. Add the teammates
+under **Settings** → **Collaborators** so they can push.
 
 `.gitignore` already keeps `.env`, `venv/` and `db.sqlite3` out. Never commit `.env`.
 
