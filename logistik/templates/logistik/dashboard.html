@@ -1,0 +1,34 @@
+{% extends "logistik/base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div class="grid">
+  {% for s, label, n in counts %}
+  <a class="card stat" href="{% url 'list' s %}"><div class="n">{{ n }}</div><div class="l">{{ label }}</div></a>
+  {% endfor %}
+</div>
+
+<h2>Pesanan terbaru</h2>
+<table>
+  <tr><th>ID Pesanan</th><th>Toko</th><th>Gudang</th><th>Penerima</th><th>Tanggal</th><th>Status</th></tr>
+  {% for o in pesanan_terbaru %}
+  <tr><td><a href="{% url 'detail' 'pesanan' o.pk %}">{{ o.id_pesanan }}</a></td><td>{{ o.toko }}</td><td>{{ o.gudang }}</td>
+      <td>{{ o.nama_penerima }}</td><td>{{ o.tanggal_pesanan }}</td><td>{{ o.get_status_pesanan_display }}</td></tr>
+  {% empty %}<tr><td colspan="6" class="muted">Belum ada pesanan.</td></tr>{% endfor %}
+</table>
+
+<h2>Pesanan per status</h2>
+<table>
+  <tr><th>Status</th><th>Jumlah</th></tr>
+  {% for r in pesanan_per_status %}<tr><td>{{ r.status_pesanan }}</td><td>{{ r.jumlah }}</td></tr>{% endfor %}
+</table>
+
+<h2>Stok menipis (siap jual &lt; 10)</h2>
+<table>
+  <tr><th>Produk</th><th>Gudang</th><th>Fisik</th><th>Booked</th><th>Siap jual</th></tr>
+  {% for i in stok_menipis %}
+  <tr><td><a href="{% url 'detail' 'inventaris' i.pk %}">{{ i.produk }}</a></td><td>{{ i.gudang }}</td>
+      <td>{{ i.stok_fisik }}</td><td>{{ i.stok_booked }}</td><td><strong>{{ i.siap }}</strong></td></tr>
+  {% empty %}<tr><td colspan="5" class="muted">Semua stok aman.</td></tr>{% endfor %}
+</table>
+{% endblock %}

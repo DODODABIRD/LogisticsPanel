@@ -1,0 +1,12 @@
+{% extends "logistik/base.html" %}
+{% block title %}Hapus {{ title }}{% endblock %}
+{% block content %}
+<h1>Hapus {{ title }}?</h1>
+<div class="card">
+  <p>Yakin ingin menghapus <strong>{{ obj }}</strong>? Data turunan yang memakai CASCADE ikut terhapus.</p>
+  <form method="post">{% csrf_token %}
+    <button class="btn danger" type="submit">Ya, hapus</button>
+    <a class="btn" href="{% url 'detail' slug obj.pk %}">Batal</a>
+  </form>
+</div>
+{% endblock %}

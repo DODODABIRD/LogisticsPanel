@@ -1,0 +1,24 @@
+{% extends "logistik/base.html" %}
+{% block title %}{{ title }} {{ obj.pk }}{% endblock %}
+{% block content %}
+<h1>{{ title }}: {{ obj }}</h1>
+<div class="toolbar">
+  <a class="btn primary" href="{% url 'update' slug obj.pk %}">Ubah</a>
+  <a class="btn danger" href="{% url 'delete' slug obj.pk %}">Hapus</a>
+  <a class="btn" href="{% url 'list' slug %}">Kembali ke daftar</a>
+</div>
+<div class="card"><dl>
+  {% for label, cell in fields %}<dt>{{ label }}</dt><dd>{% include "logistik/_cell.html" %}</dd>{% endfor %}
+</dl></div>
+
+{% for child in children %}
+<h2>{{ child.title }} ({{ child.rows|length }})
+  {% if child.can_add %}<a class="btn" style="font-size:12px;padding:3px 10px;margin-left:8px" href="{% url 'create' child.slug %}?{{ child.fk }}={{ obj.pk|urlencode }}">+ Tambah</a>{% endif %}</h2>
+<table>
+  <tr>{% for h in child.headers %}<th>{{ h }}</th>{% endfor %}</tr>
+  {% for pk, cells in child.rows %}
+  <tr>{% for cell in cells %}<td>{% if forloop.first %}<a href="{% url 'detail' child.slug pk %}">{{ cell.0 }}</a>{% else %}{% include "logistik/_cell.html" %}{% endif %}</td>{% endfor %}</tr>
+  {% empty %}<tr><td colspan="{{ child.headers|length }}" class="muted">Belum ada.</td></tr>{% endfor %}
+</table>
+{% endfor %}
+{% endblock %}

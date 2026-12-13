@@ -1,0 +1,18 @@
+{% extends "logistik/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<form method="post" class="card">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+  <div class="field">
+    <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+    {{ field }}
+    {{ field.errors }}
+  </div>
+  {% endfor %}
+  <button class="btn primary" type="submit">Simpan</button>
+  <a class="btn" href="{% if obj %}{% url 'detail' slug obj.pk %}{% else %}{% url 'list' slug %}{% endif %}">Batal</a>
+</form>
+{% endblock %}

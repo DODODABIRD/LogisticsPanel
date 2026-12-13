@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Panel Logistik{% endblock %} · Panel Logistik</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e4e7ec; --brand:#0f766e; --danger:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); display:flex; min-height:100vh; }
+  nav { width:220px; background:#111827; color:#d1d5db; padding:16px 0; flex-shrink:0; }
+  nav .brand { color:#fff; font-weight:700; font-size:16px; padding:0 20px 14px; display:block; text-decoration:none; }
+  nav a { display:block; color:#d1d5db; text-decoration:none; padding:7px 20px; }
+  nav a:hover, nav a.active { background:#1f2937; color:#fff; }
+  nav .group { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:#6b7280; padding:14px 20px 4px; }
+  main { flex:1; padding:24px 32px; min-width:0; }
+  h1 { font-size:22px; margin:0 0 16px; }
+  h2 { font-size:16px; margin:24px 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:600; background:#fafafa; }
+  tr:hover td { background:#f9fafb; }
+  a { color:var(--brand); }
+  .btn { display:inline-block; padding:7px 14px; border-radius:6px; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; cursor:pointer; font:inherit; }
+  .btn.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .btn.danger { background:var(--danger); border-color:var(--danger); color:#fff; }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  .toolbar form { display:flex; gap:6px; }
+  input, select, textarea { font:inherit; padding:7px 9px; border:1px solid #d0d5dd; border-radius:6px; width:100%; max-width:480px; }
+  input[type=checkbox] { width:auto; }
+  textarea { min-height:70px; }
+  .field { margin-bottom:14px; }
+  .field label { display:block; font-weight:600; margin-bottom:4px; }
+  .errorlist { color:var(--danger); margin:4px 0; padding-left:18px; }
+  .msg { padding:10px 14px; border-radius:6px; margin-bottom:14px; }
+  .msg.success { background:#ecfdf3; color:#05603a; }
+  .msg.error { background:#fef3f2; color:var(--danger); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:12px; }
+  .stat { text-decoration:none; color:inherit; }
+  .stat .n { font-size:26px; font-weight:700; }
+  .stat .l { color:var(--muted); }
+  dl { display:grid; grid-template-columns:200px 1fr; gap:6px 16px; margin:0; }
+  dt { color:var(--muted); }
+  .muted { color:var(--muted); }
+  .pager { margin-top:12px; display:flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+<nav>
+  <a class="brand" href="{% url 'dashboard' %}">📦 Panel Logistik</a>
+  <a href="{% url 'dashboard' %}" class="{% if not slug %}active{% endif %}">Dashboard</a>
+  <div class="group">Tabel</div>
+  {% for s, label in menu %}<a href="{% url 'list' s %}" class="{% if s == slug %}active{% endif %}">{{ label }}</a>{% endfor %}
+</nav>
+<main>
+  {% for message in messages %}<div class="msg {{ message.tags }}">{{ message }}</div>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>
