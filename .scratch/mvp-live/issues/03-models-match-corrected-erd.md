@@ -6,10 +6,10 @@ The 12-table ERD (`docs/erd/erd.mmd`, which superseded the corrected 11-table on
 
 **Blocked by:** None (can start immediately). In practice it waits for the administrator to provide the corrected ERD file.
 
-**Status:** ready-for-human (only the live Supabase migration is left)
+**Status:** done (2026-12-13)
 
 - [x] The ERD file is in the repo: `docs/erd/erd.mmd` (12 tables, adds KOMPONEN_BUNDLE).
 - [x] A written comparison (`docs/erd/erd-vs-models.md`) covers all 12 tables, listing every column as a match, a fixed mismatch, or an intentional difference with its reason.
 - [x] Every mismatch that should be fixed is fixed in the models with a new migration (`0003_erd_12_tabel`), and the models and migrations are in sync.
 - [x] `python manage.py test` passes after the fix (19 tests).
-- [ ] If the panel is already live, the migration has been applied to Supabase and the live site still passes the checklist. `seed` was not re-run.
+- [x] If the panel is already live, the migration has been applied to Supabase and the live site still passes the checklist. `seed` was not re-run. (Migration applied 2026-12-13 with no `seed`: Saldo Deposit unchanged for all 5 sellers, RLS on for `komponen_bundle`. The administrator ran the live checklist on 2026-12-13 and it passed.)
