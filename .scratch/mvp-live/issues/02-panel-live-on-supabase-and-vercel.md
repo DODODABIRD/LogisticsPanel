@@ -22,8 +22,8 @@ This ticket is done jointly. The administrator does the steps that need their ac
 - [x] The Supabase Security Advisor shows no "RLS disabled" errors.
 - [x] A superuser exists in the live database for the administrator.
 - [x] Ticket 01's work is pushed to `main` (commit `53d401e`). The repo stays public.
-- [ ] Vercel deploys `main` to production with `DATABASE_URL` (6543) and `SECRET_KEY` set, and debug off.
-- [ ] Live checklist passes at the production URL:
+- [x] Vercel deploys `main` to production with `DATABASE_URL` (6543) and `SECRET_KEY` set, and debug off.
+- [x] Live checklist passes at the production URL:
   - a logged-out visit redirects to login
   - login works
   - the dashboard loads and the menu shows all 11 tables
@@ -46,3 +46,13 @@ This ticket is done jointly. The administrator does the steps that need their ac
 - `auth_user` is empty: step 3 (the superuser) is next.
 
 **2026-12-13 (agent):** Step 3 is done. The administrator confirmed that the Security Advisor shows no "RLS disabled" errors and created the superuser `orlando` in a normal terminal (`createsuperuser` can't run through Claude Code's `!` prefix, because that has no stdin). The agent checked in Supabase: `orlando` is the only user, and is a superuser, staff and active. Next: step 5 (Vercel import + env vars), then step 6 (live checklist).
+
+**2026-12-13 (agent):** Step 5 is done: the site is live at https://jwk-logistics.vercel.app/. The agent checked step 6 while logged out (it has no live credentials):
+- PASS: a logged-out visit redirects to login, carrying `next`. `/` → `/login/?next=/`, and the same for `/logistik/` and `/gudang/`.
+- PASS: `/login/` returns 200, titled "Masuk · Panel Logistik", with a CSRF token. The panel's CSS is an inline `<style>` in the base layout, so it ships with the page.
+- PASS: static files are served. The admin CSS (`/static/admin/css/*.css`) returns 200 `text/css`, so collectstatic + WhiteNoise work.
+- PASS: `/admin/` → `/admin/login/` (200).
+- PASS: debug is off. An unknown URL shows no Django debug page.
+- The logged-in items (login works, dashboard with 11 tables, lists + search, Gudang add/edit/delete, the PROTECT message, the Stok Booked validation, logout, admin login) are left for the administrator to check by hand.
+
+**2026-12-13 (administrator, recorded by agent):** The logged-in half of the live checklist passes at https://jwk-logistics.vercel.app/: login (and the wrong-password error), the dashboard with 11 tables, lists + search, Gudang add/edit/delete, the PROTECT message, the Stok Booked validation, logout and `/admin/` login. Only step 7 is left: teammate accounts + GitHub collaborator invites.
