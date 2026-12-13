@@ -25,12 +25,14 @@ python -m venv venv
 pip install -r requirements.txt
 # optional: copy .env.example to .env and set DATABASE_URL to use Supabase instead of SQLite
 python manage.py migrate        # create the 11 tables from the models
-python manage.py seed           # fill them with sample data (wipes old rows)
-python manage.py runserver      # open http://127.0.0.1:8000
+python manage.py seed           # fill them with sample data (wipes old rows; never run it against Supabase twice)
+python manage.py createsuperuser  # your login: every page needs one
+python manage.py runserver      # open http://127.0.0.1:8000 and log in
 ```
 
-Optional: `python manage.py createsuperuser`, then the built-in admin is at http://127.0.0.1:8000/admin/.
-Tests (every page opens, CRUD works, validation and PROTECT rules hold): `python manage.py test`.
+The same account also opens the built-in admin at http://127.0.0.1:8000/admin/. How accounts work on the
+live site is in [DEPLOY.md](DEPLOY.md#staff-accounts).
+Tests (every page opens, CRUD works, validation and PROTECT rules hold, the login wall holds): `python manage.py test`.
 
 Deploying to Vercel + Supabase: see **[DEPLOY.md](DEPLOY.md)**.
 

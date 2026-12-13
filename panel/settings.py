@@ -29,12 +29,13 @@ ON_VERCEL = bool(os.environ.get("VERCEL"))
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-insecure-key-change-me")
+# "or": an empty SECRET_KEY= line in .env counts as unset.
+SECRET_KEY = os.environ.get("SECRET_KEY") or "dev-only-insecure-key-change-me"
 if ON_VERCEL and SECRET_KEY.startswith("dev-only"):
     raise RuntimeError("Set the SECRET_KEY environment variable in Vercel.")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get("DEBUG", "0" if ON_VERCEL else "1") == "1"
+DEBUG = (os.environ.get("DEBUG") or ("0" if ON_VERCEL else "1")) == "1"
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".vercel.app"]
 CSRF_TRUSTED_ORIGINS = ["https://*.vercel.app"]
@@ -66,6 +67,9 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Every page needs a logged-in staff account, except the login page itself
+    # (and Django admin's own login). Static files are served before this runs.
+    "django.contrib.auth.middleware.LoginRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -89,6 +93,11 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "panel.wsgi.application"
+
+# Login wall. Accounts are created by hand (createsuperuser, then /admin/), never in code.
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "dashboard"
+LOGOUT_REDIRECT_URL = "login"
 
 
 # Database

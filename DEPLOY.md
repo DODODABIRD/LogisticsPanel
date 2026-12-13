@@ -24,40 +24,52 @@ with Python 3.10+. One person (Orlando) does steps 1 to 4; it takes about 30 min
 
 ## 2. Create the tables and sample data from your laptop
 
+Run these from the repo root (the folder with `manage.py`):
+
 ```bash
-cd website
 python -m venv venv
 # Windows: venv\Scripts\activate     macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env               # macOS/Linux: cp .env.example .env
+copy .env.example .env               # macOS/Linux: cp .env.example .env  (skip if you already have a .env)
 ```
 
 Open `.env` and set `DATABASE_URL` to the **Session pooler** string (port 5432). Then:
 
 ```bash
 python manage.py migrate             # creates the 11 tables (+ Django's own) in Supabase
-python manage.py seed                # sample data
-python manage.py createsuperuser     # optional, for /admin/
-python manage.py runserver           # check http://127.0.0.1:8000 now shows Supabase data
+python manage.py seed                # sample data: run this ONCE, see the warning below
+python manage.py createsuperuser     # your own login (required: every page needs one)
+python manage.py runserver           # log in at http://127.0.0.1:8000 and check it shows Supabase data
 ```
+
+> ⚠️ **Never run `seed` against Supabase again after the first time.** It deletes every row in all
+> 11 tables before inserting the sample data, so it would wipe everything the team has entered.
+> Before running `seed` on your laptop, check that `DATABASE_URL` in your `.env` is empty (SQLite).
 
 In Supabase → **Table Editor** you should now see `seller`, `pesanan`, `inventaris` and the rest.
 Migration `0002` turns on Row Level Security for every table, so Supabase's public REST API can't
 read or change them; only the website can. The Security Advisor should show no "RLS disabled" errors.
 
-## 3. Put the code on GitHub
+## 3. Make the GitHub repo private
 
-Create a **private** repository and push the `website` folder as its root (where `manage.py` is).
+The code lives at **https://github.com/DODODABIRD/LogisticsPanel**. Make it private
+(GitHub → repo → **Settings** → **Danger Zone** → **Change visibility** → Private), then add the teammates
+under **Settings** → **Collaborators** so they can still pull and push.
+
 `.gitignore` already keeps `.env`, `venv/` and `db.sqlite3` out. Never commit `.env`.
 
-```bash
-git init && git add . && git commit -m "Panel logistik starter"
-git branch -M main
-git remote add origin https://github.com/<you>/panel-logistik.git
-git push -u origin main
-```
+## Staff accounts
 
-Add the teammates as collaborators so they can push too.
+Every page of the panel needs a login; there is no public page except the login page itself.
+Accounts are made by hand and are never created by `seed` or stored in the repo.
+
+- **The panel admin (Orlando)** is the only superuser, created once with `python manage.py createsuperuser`
+  while `.env` points at Supabase (step 2).
+- **Each teammate** gets a regular account: the admin opens `/admin/` → **Users** → **Add user**, sets a
+  username and a starting password, and sends it to the teammate privately. Leave **Superuser status** off.
+  Tick **Staff status** only if that person should also be able to open `/admin/`.
+- **Locally on SQLite**, everyone makes their own account with `python manage.py createsuperuser`;
+  it only exists in their own `db.sqlite3`.
 
 ## 4. Deploy on Vercel
 
@@ -79,12 +91,16 @@ Changing the schema later: edit `models.py`, run `makemigrations` and `migrate` 
 
 ## 5. Check the live site (Juleo)
 
-- [ ] Dashboard loads and the menu shows 11 tables
+- [ ] Opening the site while logged out shows the **Masuk** (login) page, not the dashboard
+- [ ] A wrong password shows "Username atau password salah"; your real account logs you in
+- [ ] Dashboard loads, the menu shows 11 tables, and your username shows at the bottom of the menu
+- [ ] Page styling (CSS) loads on the login page and the dashboard
 - [ ] Each list page opens; search works
 - [ ] Add a Gudang, edit it, delete it
 - [ ] Try deleting a Gudang that has pesanan: you get a red "tidak bisa dihapus" message
 - [ ] Set stok booked > stok fisik on an Inventaris: you get a validation error
-- [ ] `/admin/` login works (if you made a superuser)
+- [ ] **Keluar** (logout) sends you back to the login page, and the dashboard needs a login again
+- [ ] `/admin/` login works with the superuser account
 
 ## When something goes wrong
 
@@ -98,6 +114,8 @@ Changing the schema later: edit `models.py`, run `makemigrations` and `migrate` 
 | Page has no styling | Redeploy; check the build log shows `collectstatic` ran |
 | `RuntimeError: Set the SECRET_KEY` | Add `SECRET_KEY` in Vercel env vars |
 | Slow first load after idle | Normal for serverless (cold start), a second or two |
+| Can't log in on the live site, but you can locally | Your laptop account is in your own SQLite file. Ask the admin to create your account on the live site via `/admin/` |
+| Login page reloads without an error after submitting on a custom domain | Add the domain to `EXTRA_HOSTS` (CSRF and secure cookies need it) |
 
 ## What changed in the code for deployment
 
@@ -108,4 +126,7 @@ Changing the schema later: edit `models.py`, run `makemigrations` and `migrate` 
 - `requirements.txt`: added `psycopg[binary]` (PostgreSQL driver), `dj-database-url`, `whitenoise`, `python-dotenv`.
 - `vercel.json`: runs the function in Singapore (`sin1`).
 - `logistik/migrations/0002_enable_rls_supabase.py`: Row Level Security on for all tables (PostgreSQL only).
-- `.env.example`: template for your local `.env`.
+- `.env.example`: template for your local `.env`, documenting every variable the app reads
+  (`DATABASE_URL`, `SECRET_KEY`, `DEBUG`, `EXTRA_HOSTS`, `DB_SSL`).
+- Login wall: every page requires a logged-in account (Django's `LoginRequiredMiddleware` in
+  `panel/settings.py`); login/logout pages live at `/login/` and `/logout/` (`panel/urls.py`).

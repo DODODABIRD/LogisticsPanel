@@ -44,14 +44,27 @@
   dt { color:var(--muted); }
   .muted { color:var(--muted); }
   .pager { margin-top:12px; display:flex; gap:8px; align-items:center; }
+  nav { display:flex; flex-direction:column; }
+  nav .account { margin-top:auto; padding:14px 20px 0; border-top:1px solid #1f2937; font-size:13px; }
+  nav .account .who { color:#fff; font-weight:600; word-break:break-all; }
+  nav .account button { margin-top:8px; background:none; border:1px solid #374151; color:#d1d5db; border-radius:6px; padding:5px 12px; font:inherit; cursor:pointer; }
+  nav .account button:hover { background:#1f2937; color:#fff; }
+  .login-card { max-width:360px; margin:8vh auto 0; }
 </style>
 </head>
 <body>
 <nav>
   <a class="brand" href="{% url 'dashboard' %}">📦 Panel Logistik</a>
+  {% if user.is_authenticated %}
   <a href="{% url 'dashboard' %}" class="{% if not slug %}active{% endif %}">Dashboard</a>
   <div class="group">Tabel</div>
   {% for s, label in menu %}<a href="{% url 'list' s %}" class="{% if s == slug %}active{% endif %}">{{ label }}</a>{% endfor %}
+  <div class="account">
+    <div class="muted">Masuk sebagai</div>
+    <div class="who">{{ user.get_username }}</div>
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Keluar</button></form>
+  </div>
+  {% endif %}
 </nav>
 <main>
   {% for message in messages %}<div class="msg {{ message.tags }}">{{ message }}</div>{% endfor %}
