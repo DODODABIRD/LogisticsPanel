@@ -5,16 +5,20 @@ obj.delete()); there is no raw SQL anywhere in the app.
 """
 from django.contrib import messages
 from django.core.exceptions import FieldDoesNotExist
+from django.db import transaction
 from django.db.models import Count, F, ProtectedError, Q
 from django.forms import modelform_factory
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.core.paginator import Paginator
+from django.urls import reverse
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django import forms
 
 from . import models as m
+from . import services
 from .registry import COMPUTED_LABELS, SLUG_BY_MODEL, TABLES
 
 
@@ -34,13 +38,14 @@ def _pk_url(obj):
     return obj.pk
 
 
-def _get(model, pk):
+def _get(model, pk, kunci=False):
+    """One row or 404. kunci=True locks it until the transaction ends."""
     if model._meta.is_composite_pk:
         parts = pk.split(PK_SEP)
         if len(parts) != len(model._meta.pk.fields):
             raise Http404("Kunci tidak valid")
         pk = tuple(parts)
-    return get_object_or_404(model, pk=pk)
+    return get_object_or_404(model.objects.select_for_update() if kunci else model, pk=pk)
 
 
 def _cell(obj, name):
@@ -81,8 +86,13 @@ def _is_relation(model, name):
         return False
 
 
+# Changed only by the actions in services.py, so stock and fees always follow.
+HANYA_LEWAT_PROSES = {m.Pesanan: ("status_pesanan",)}
+
+
 def _form_class(model, editing):
-    fields = [f.name for f in model._meta.fields if f.editable]
+    fields = [f.name for f in model._meta.fields
+              if f.editable and f.name not in HANYA_LEWAT_PROSES.get(model, ())]
     widgets = {}
     for f in model._meta.fields:
         if f.get_internal_type() == "DateField":
@@ -182,13 +192,24 @@ def detail_view(request, slug, pk):
     })
 
 
+def _valid(form):
+    """Form validation, plus the lock on orders that are already being processed."""
+    if not form.is_valid():
+        return False
+    if alasan := services.alasan_terkunci(form.instance):
+        form.add_error(None, alasan)
+        return False
+    return True
+
+
+@transaction.atomic
 def create_view(request, slug):
     model, _ = _table(slug)
     Form = _form_class(model, editing=False)
     # Pre-fill a parent when coming from a detail page, e.g. ?pesanan=PSN-0001
     initial = {k: v for k, v in request.GET.items()}
     form = Form(request.POST or None, initial=initial)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and _valid(form):
         obj = form.save()
         messages.success(request, f"{model._meta.verbose_name} {_pk_url(obj)} berhasil ditambahkan.")
         return redirect("detail", slug=slug, pk=_pk_url(obj))
@@ -197,12 +218,16 @@ def create_view(request, slug):
     })
 
 
+@transaction.atomic
 def update_view(request, slug, pk):
     model, _ = _table(slug)
-    obj = _get(model, pk)
+    obj = _get(model, pk, kunci=True)
+    if alasan := services.alasan_terkunci(obj):
+        messages.error(request, alasan)
+        return redirect("detail", slug=slug, pk=pk)
     Form = _form_class(model, editing=True)
     form = Form(request.POST or None, instance=obj)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and _valid(form):
         form.save()
         messages.success(request, f"{model._meta.verbose_name} {_pk_url(obj)} berhasil diubah.")
         return redirect("detail", slug=slug, pk=_pk_url(obj))
@@ -212,9 +237,13 @@ def update_view(request, slug, pk):
     })
 
 
+@transaction.atomic
 def delete_view(request, slug, pk):
     model, _ = _table(slug)
-    obj = _get(model, pk)
+    obj = _get(model, pk, kunci=True)
+    if alasan := services.alasan_terkunci(obj, hapus=True):
+        messages.error(request, alasan)
+        return redirect("detail", slug=slug, pk=pk)
     if request.method == "POST":
         try:
             obj.delete()
@@ -226,4 +255,55 @@ def delete_view(request, slug, pk):
         return redirect("list", slug=slug)
     return render(request, "logistik/confirm_delete.html", {
         "slug": slug, "title": model._meta.verbose_name, "obj": obj, "pk_url": pk,
+    })
+
+
+class KemasForm(forms.Form):
+    nama_ekspedisi = forms.CharField(label="Nama Ekspedisi", max_length=50)
+    layanan = forms.CharField(label="Layanan", max_length=50)
+    ongkir = forms.DecimalField(label="Ongkir (Rp)", min_value=0, max_digits=12, decimal_places=2)
+
+
+class KirimForm(forms.Form):
+    no_resi = forms.CharField(label="No. Resi", max_length=50)
+
+
+FORM_AKSI = {"kemas": KemasForm, "kirim": KirimForm}  # the other actions only need a confirmation
+
+
+def _url_proses(status):
+    return f"{reverse('proses-pesanan')}?{urlencode({'status': status})}"
+
+
+def proses_list_view(request):
+    tabs = services.jumlah_per_status()
+    status = request.GET.get("status")
+    if status not in dict(tabs):
+        status = tabs[0][0]
+    q = request.GET.get("q", "").strip()
+    return render(request, "logistik/proses_list.html", {
+        "slug": "proses-pesanan", "tabs": tabs, "status": status, "q": q,
+        "page": services.daftar_pesanan(status, q, request.GET.get("page")),
+    })
+
+
+def proses_aksi_view(request, pk, aksi):
+    info = services.AKSI.get(aksi)
+    pesanan = services.ringkasan_pesanan(pk)
+    if info is None or pesanan is None:
+        raise Http404("Aksi atau pesanan tidak ditemukan")
+    if pesanan.status not in info.dari:  # e.g. an old browser tab
+        messages.error(request, info.tolak(pesanan.status))
+        return redirect(_url_proses(pesanan.status))
+    form = FORM_AKSI.get(aksi, forms.Form)(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            services.JALANKAN[aksi](pk, **form.cleaned_data)
+        except services.AksiDitolak as e:
+            form.add_error(None, str(e))
+        else:
+            messages.success(request, f"Pesanan {pk} sekarang berstatus {info.ke}.")
+            return redirect(_url_proses(info.ke))
+    return render(request, "logistik/proses_aksi.html", {
+        "slug": "proses-pesanan", "p": pesanan, "aksi": info, "form": form,
     })

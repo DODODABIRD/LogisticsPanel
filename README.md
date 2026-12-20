@@ -44,14 +44,22 @@ logistik/models.py                     the 12 ORM models = the ERD (Output 3 mus
 logistik/migrations/0001_initial.py    generated SQL schema (screenshot for Output 2)
 logistik/migrations/0002_...rls...     turns on Supabase Row Level Security (PostgreSQL only)
 logistik/registry.py                   which tables show in the menu and which columns the list shows
-logistik/views.py                      one set of CRUD views reused for all tables (ORM calls only)
+logistik/services.py                   order-processing rules and queries; the file to change if the ERD changes
+logistik/views.py                      one set of CRUD views reused for all tables, plus the Proses Pesanan screens
 logistik/templates/logistik/           HTML pages (base layout, dashboard, list, detail, form, delete)
 logistik/management/commands/seed.py   sample data script (Juleo's file)
-logistik/tests.py                      smoke tests (Juleo / QA)
+logistik/management/commands/hitung_ulang_booked.py   recalculates Stok Booked from the orders (--simpan to save)
+logistik/tests.py                      smoke tests and order-flow tests (Juleo / QA)
 ```
 
 Show the actual SQL Django generated (good for Output 2):
 `python manage.py sqlmigrate logistik 0001`
+
+## Proses Pesanan
+
+**Proses Pesanan** in the menu takes an order through Baru → Diproses → Dikemas → Dikirim → Selesai, or cancels it
+before packing. Stock, Pengiriman and fees are updated along the way, so the status can't be edited in the Pesanan table.
+Rules and go-live steps: [`.scratch/proses-pesanan/spec.md`](.scratch/proses-pesanan/spec.md).
 
 ## ERD → ORM mapping
 
@@ -80,6 +88,8 @@ These are not in the ERD; Orlando and Celestyne should confirm or change them be
    a mutasi's pesanan must belong to the same seller.
 5. Sign of `nominal`: positive = top up, negative = fee. Saldo = sum of all mutasi.
 6. Seed data is placeholder (Indonesian names and products, fixed random seed so everyone gets the same rows).
+7. Order fees: fulfillment Rp 3.500, packing Rp 2.000 (Standar) or Rp 5.000 (other). See `services.py`.
+8. A packed order can't be cancelled, because its fees are already charged.
 
 ## Split the work
 

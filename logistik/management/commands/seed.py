@@ -155,7 +155,7 @@ class Command(BaseCommand):
                 m.DetailPesanan.objects.create(id_detail_pesanan=f"DPS-{dod:04}", pesanan=order, produk=pr,
                                              jumlah=qty, harga_satuan=harga)
                 for part, n in stock_lines(pr, qty):
-                    if status in ("Baru", "Diproses", "Dikemas"):
+                    if status in ("Diproses", "Dikemas"):  # Baru has not booked yet, see services.py
                         booked[(g, part)] = booked.get((g, part), 0) + n   # reserved, not yet out
                     elif status in ("Dikirim", "Selesai"):
                         stock[(g, part)] -= n                             # physically left the warehouse

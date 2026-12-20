@@ -3,11 +3,12 @@ from io import StringIO
 from urllib.parse import quote
 
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import TestCase
 from django.urls import reverse
 
 from . import models as m
+from . import services
 from .registry import TABLES
 from .views import _pk_url
 
@@ -18,6 +19,8 @@ STAFF = {"username": "staf-uji", "password": "uji-Sandi-123"}
 def panel_urls():
     """Every panel page: the dashboard plus each table's list/create/detail/update/delete."""
     yield reverse("dashboard")
+    yield reverse("proses-pesanan")
+    yield reverse("proses-aksi", args=[m.Pesanan.objects.first().pk, "proses"])
     for slug, (model, _) in TABLES.items():
         pk = _pk_url(model.objects.first())
         yield reverse("list", args=[slug])
@@ -36,6 +39,7 @@ class CrudPagesTest(TestCase):
         self.client.force_login(self.user)
 
     def test_every_page_opens(self):
+        m.Pesanan.objects.update(status_pesanan="Baru")  # processed orders lock their rows
         self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
         for slug, (model, _) in TABLES.items():
             pk = _pk_url(model.objects.first())
@@ -110,6 +114,7 @@ class CrudPagesTest(TestCase):
         self.assertFalse(m.KomponenBundle.objects.filter(bundle=bundle, komponen=other).exists())
 
     def test_create_update_delete_komponen_bundle(self):
+        m.Pesanan.objects.update(status_pesanan="Baru")  # processed orders lock their rows
         bundle = m.Produk.objects.filter(is_bundling=True).first()
         part = m.Produk.objects.create(
             id_produk="PRD-X", seller=bundle.seller, sku_kode="X-TAS", nama_produk="Tas Kain",
@@ -135,6 +140,172 @@ class CrudPagesTest(TestCase):
         r = self.client.get(reverse("dashboard"))
         self.assertContains(r, STAFF["username"])
         self.assertContains(r, reverse("logout"))
+
+
+class ProsesPesananTest(TestCase):
+    """The order flow, through its pages. Table knowledge is mostly in the helpers at the top."""
+
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed", stdout=StringIO())
+        cls.user = get_user_model().objects.create_user(**STAFF)
+
+    def setUp(self):
+        self.client.force_login(self.user)
+        self.bundle = m.Produk.objects.get(sku_kode="KOPI-PAKET")  # 2x ARB + 1x ROB
+        self.arb = m.Produk.objects.get(sku_kode="KOPI-ARB-250")
+        self.rob = m.Produk.objects.get(sku_kode="KOPI-ROB-500")
+        self.gudang = m.Gudang.objects.create(id_gudang="GDG-UJI", nama_gudang="Uji", kota="Uji",
+                                              alamat_lengkap="Uji", kapasitas_rak=1)
+        for p in (self.arb, self.rob):
+            m.Inventaris.objects.create(id_inventaris=f"UJI-{p.pk}", gudang=self.gudang, produk=p, stok_fisik=10)
+
+    def pesanan(self, *barang):
+        p = m.Pesanan.objects.create(
+            id_pesanan="PSN-UJI", toko=m.TokoIntegrasi.objects.filter(seller="SLR-001").first(), gudang=self.gudang,
+            no_invoice_marketplace="PSN-UJI", nama_penerima="Uji", alamat_penerima="Uji",
+            tanggal_pesanan="2026-12-13")
+        for i, (produk, jumlah) in enumerate(barang):
+            m.DetailPesanan.objects.create(id_detail_pesanan=f"DPS-UJI-{i}", pesanan=p, produk=produk,
+                                           jumlah=jumlah, harga_satuan=1000)
+        return p
+
+    def stok(self, produk):
+        i = m.Inventaris.objects.get(gudang=self.gudang, produk=produk)
+        return i.stok_fisik, i.stok_booked
+
+    def status(self):
+        return m.Pesanan.objects.get(pk="PSN-UJI").status_pesanan
+
+    def aksi(self, aksi, **data):
+        return self.client.post(reverse("proses-aksi", args=["PSN-UJI", aksi]), data, follow=True)
+
+    def kemas(self):
+        return self.aksi("kemas", nama_ekspedisi="JNE", layanan="REG", ongkir="9000")
+
+    def test_full_flow(self):
+        p = self.pesanan((self.arb, 3))
+        saldo = p.toko.seller.saldo_deposit
+        self.aksi("proses")
+        self.assertEqual((self.status(), self.stok(self.arb)), ("Diproses", (10, 3)))
+        self.kemas()
+        self.assertEqual((self.status(), self.stok(self.arb)), ("Dikemas", (10, 3)))
+        self.assertEqual(p.toko.seller.saldo_deposit, saldo - 3500 - 2000 - 9000)
+        self.aksi("kirim", no_resi="JN-UJI-1")
+        self.assertEqual((self.status(), self.stok(self.arb)), ("Dikirim", (7, 0)))
+        kiriman = m.Pengiriman.objects.get(pesanan=p)
+        self.assertEqual(kiriman.no_resi, "JN-UJI-1")
+        self.assertIsNotNone(kiriman.waktu_handover)
+        self.aksi("selesai")
+        self.assertEqual(self.status(), "Selesai")
+        self.assertEqual(m.Pengiriman.objects.get(pesanan=p).status_pengiriman, "Terkirim")
+
+    def test_bundle_and_single_share_component_stock(self):
+        self.pesanan((self.bundle, 2), (self.arb, 1))
+        self.aksi("proses")
+        self.assertEqual((self.stok(self.arb), self.stok(self.rob)), ((10, 5), (10, 2)))
+
+    def test_too_little_stock_changes_nothing(self):
+        # ROB is enough (4 of 10), ARB only fails when both lines are added up (8 + 3 of 10)
+        self.pesanan((self.bundle, 4), (self.arb, 3))
+        self.assertContains(self.aksi("proses"), "Stok tidak cukup")
+        self.assertEqual((self.status(), self.stok(self.arb), self.stok(self.rob)), ("Baru", (10, 0), (10, 0)))
+
+    def test_empty_order_is_refused(self):
+        self.pesanan()
+        self.assertContains(self.aksi("proses"), "belum punya barang")
+        self.assertEqual(self.status(), "Baru")
+
+    def test_cancel_releases_stock(self):
+        self.pesanan((self.arb, 3))
+        self.aksi("proses")
+        self.aksi("batalkan")
+        self.assertEqual((self.status(), self.stok(self.arb)), ("Dibatalkan", (10, 0)))
+
+    def test_repeated_or_out_of_order_action_is_refused(self):
+        p = self.pesanan((self.arb, 3))
+        self.aksi("kirim", no_resi="X")
+        self.assertEqual(self.status(), "Baru")
+        self.aksi("proses")
+        self.assertContains(self.aksi("proses"), "tidak bisa dilakukan")
+        with self.assertRaises(services.AksiDitolak):  # past the page's own check, as in a double click
+            services.proses(p.pk)
+        self.assertEqual(self.stok(self.arb), (10, 3))
+        self.kemas()
+        self.aksi("batalkan")
+        self.assertEqual(self.status(), "Dikemas")
+
+    def test_duplicate_resi_shows_error(self):
+        resi = m.Pengiriman.objects.filter(no_resi__isnull=False).first().no_resi
+        self.pesanan((self.arb, 3))
+        self.aksi("proses")
+        self.kemas()
+        self.assertContains(self.aksi("kirim", no_resi=resi), "sudah dipakai")
+        self.assertEqual((self.status(), self.stok(self.arb)), ("Dikemas", (10, 3)))
+
+    def test_opening_an_action_page_changes_nothing(self):
+        self.pesanan((self.arb, 3))
+        self.assertEqual(self.client.get(reverse("proses-aksi", args=["PSN-UJI", "proses"])).status_code, 200)
+        self.assertEqual((self.status(), self.stok(self.arb)), ("Baru", (10, 0)))
+        self.assertEqual(self.client.get(reverse("proses-aksi", args=["PSN-UJI", "ngawur"])).status_code, 404)
+
+    def test_list_tabs_and_search(self):
+        self.pesanan((self.arb, 1))
+        for status, _ in m.Pesanan.STATUS:
+            self.assertEqual(self.client.get(reverse("proses-pesanan"), {"status": status}).status_code, 200)
+        url = reverse("proses-aksi", args=["PSN-UJI", "proses"])
+        self.assertContains(self.client.get(reverse("proses-pesanan"), {"q": "PSN-UJI"}), url)
+        self.assertNotContains(self.client.get(reverse("proses-pesanan"), {"status": "Selesai"}), url)
+
+    def ubah_pesanan(self, p, **data):
+        self.client.post(reverse("update", args=["pesanan", p.pk]), {
+            "id_pesanan": p.pk, "toko": p.toko_id, "gudang": p.gudang_id, "no_invoice_marketplace": p.pk,
+            "nama_penerima": "Uji", "alamat_penerima": "Uji", "tanggal_pesanan": "2026-12-13",
+            "opsi_packing": "Standar", **data})
+        p.refresh_from_db()
+
+    def test_table_screens_cannot_set_status(self):
+        p = self.pesanan((self.arb, 3))
+        self.ubah_pesanan(p, nama_penerima="Nama Lain", status_pesanan="Selesai")
+        self.assertEqual((p.nama_penerima, p.status_pesanan), ("Nama Lain", "Baru"))
+
+    def test_table_screens_cannot_change_a_processed_order(self):
+        p = self.pesanan((self.arb, 3), (self.bundle, 1))
+        self.aksi("proses")
+        self.ubah_pesanan(p, nama_penerima="X")
+        self.client.post(reverse("delete", args=["pesanan", p.pk]))
+        self.client.post(reverse("delete", args=["detail-pesanan", "DPS-UJI-0"]))
+        r = self.client.post(reverse("create", args=["detail-pesanan"]), {
+            "id_detail_pesanan": "DPS-X", "pesanan": p.pk, "produk": self.rob.pk, "jumlah": 1, "harga_satuan": 1})
+        self.assertContains(r, "berstatus Diproses")
+        self.client.post(reverse("delete", args=["komponen-bundle", f"{self.bundle.pk}~{self.arb.pk}"]))
+        self.assertEqual((p.nama_penerima, p.detail.count(), self.bundle.komponen.count()), ("Uji", 2, 2))
+
+    def test_cancelled_order_can_be_deleted(self):
+        self.pesanan((self.arb, 1))
+        self.aksi("batalkan")
+        self.client.post(reverse("delete", args=["pesanan", "PSN-UJI"]))
+        self.assertFalse(m.Pesanan.objects.filter(pk="PSN-UJI").exists())
+
+    def hitung_ulang(self, *args):
+        out = StringIO()
+        call_command("hitung_ulang_booked", *args, stdout=out)
+        return out.getvalue()
+
+    def test_recalculate_booked(self):
+        self.assertIn("Tidak ada selisih", self.hitung_ulang())  # the seed follows the same rule
+        self.pesanan((self.arb, 3))
+        self.aksi("proses")
+        inv = m.Inventaris.objects.filter(gudang=self.gudang, produk=self.arb)
+        inv.update(stok_booked=8)
+        self.assertIn("8 -> 3", self.hitung_ulang())
+        self.assertEqual(self.stok(self.arb), (10, 8))  # only shown
+        self.hitung_ulang("--simpan")
+        self.assertEqual(self.stok(self.arb), (10, 3))
+        inv.update(stok_fisik=2, stok_booked=0)
+        with self.assertRaises(CommandError):
+            self.hitung_ulang("--simpan")
+        self.assertEqual(self.stok(self.arb), (2, 0))
 
 
 class LoginWallTest(TestCase):

@@ -1,0 +1,38 @@
+{% extends "logistik/base.html" %}
+{% block title %}{{ aksi.label }} {{ p.id }}{% endblock %}
+{% block content %}
+<h1>{{ aksi.label }} pesanan {{ p.id }}</h1>
+<div class="card"><dl>
+  <dt>Status</dt><dd>{{ p.status }} → {{ aksi.ke }}</dd>
+  <dt>Invoice</dt><dd>{{ p.invoice }}</dd>
+  <dt>Toko</dt><dd>{{ p.toko }}</dd>
+  <dt>Gudang</dt><dd>{{ p.gudang }}</dd>
+  <dt>Penerima</dt><dd>{{ p.penerima }}, {{ p.alamat }}</dd>
+  <dt>Packing</dt><dd>{{ p.packing }}</dd>
+</dl></div>
+
+<h2>Barang</h2>
+<table>
+  <tr><th>Produk</th><th>Jumlah</th></tr>
+  {% for b in p.barang %}<tr><td>{{ b.nama }}</td><td>{{ b.jumlah }}</td></tr>
+  {% empty %}<tr><td colspan="2" class="muted">Belum ada barang.</td></tr>{% endfor %}
+</table>
+
+{% if aksi.kode == "proses" and p.stok %}
+<h2>Stok yang dibutuhkan</h2>
+<table>
+  <tr><th>Produk</th><th>Butuh</th><th>Siap jual</th><th>Cek</th></tr>
+  {% for s in p.stok %}<tr><td>{{ s.nama }}</td><td>{{ s.butuh }}</td><td>{{ s.siap_jual }}</td><td>{% if s.kurang %}<strong style="color:var(--danger)">Kurang</strong>{% else %}Cukup{% endif %}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+<h2>{{ aksi.label }}</h2>
+<form method="post" class="card">
+  {% csrf_token %}
+  <p style="margin-top:0">{{ aksi.keterangan }}</p>
+  {{ form.non_field_errors }}
+  {% for f in form %}<div class="field">{{ f.label_tag }}{{ f }}{{ f.errors }}</div>{% endfor %}
+  <button class="btn {% if aksi.bahaya %}danger{% else %}primary{% endif %}">{{ aksi.label }} pesanan</button>
+  <a class="btn" href="{% url 'proses-pesanan' %}?status={{ p.status|urlencode }}">Kembali</a>
+</form>
+{% endblock %}
