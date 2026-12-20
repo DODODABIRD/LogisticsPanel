@@ -1,29 +1,23 @@
-"""Order-processing rules ("Proses Pesanan"). Rules: .scratch/proses-pesanan/spec.md
+"""Order and purchase rules ("Proses Pesanan", "Proses Pembelian").
+Rules: .scratch/proses-pesanan/spec.md
 
-Every rule and query of the order flow lives here. The views and templates only
+Every rule and query of the two flows lives here. The views and templates only
 get plain data (dataclasses, strings), never model objects. If the ERD changes,
 rewrite the inside of this file and the screens can stay as they are.
 """
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
-from decimal import Decimal
 from functools import wraps
 
 from django.core.paginator import Paginator
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
 from . import models as m
 
-# GUESS: fee rates, taken from the seed data.
-BIAYA_FULFILLMENT = Decimal("3500")
-BIAYA_PACKING_STANDAR = Decimal("2000")
-BIAYA_PACKING_LAIN = Decimal("5000")
-
-# Only these orders hold Stok Booked: Baru has not booked yet, Dikirim has left.
+# Only these orders hold Order Allocated: Baru has not booked yet, Dikirim has left.
 STATUS_BOOKED = ("Diproses", "Dikemas")
 
 
@@ -40,126 +34,184 @@ class Aksi:
     keterangan: str
     bahaya: bool = False
 
-    def tolak(self, status):
-        return f"Pesanan berstatus {status}, jadi aksi {self.label} tidak bisa dilakukan."
+
+@dataclass
+class Alur:
+    """One kind of document that moves through its statuses by actions only."""
+    slug: str
+    tabel: str            # slug of its table in the registry
+    nama: str
+    model: type[models.Model]
+    kolom_status: str
+    kolom_waktu: str
+    cari: tuple           # columns the search box looks in
+    judul: list           # column headers of the list
+    aksi: dict
+    jalankan: dict = field(default_factory=dict)  # kode -> function(id, akun=..., **data)
+
+    def status(self, obj):
+        return getattr(obj, self.kolom_status)
+
+    def tolak(self, aksi, status):
+        return f"{self.nama} berstatus {status}, jadi aksi {aksi.label} tidak bisa dilakukan."
 
 
-AKSI = {a.kode: a for a in [
-    Aksi("proses", "Proses", ("Baru",), "Diproses", "Stok untuk pesanan ini akan dibooking."),
-    Aksi("kemas", "Kemas", ("Diproses",), "Dikemas",
-         "Data pengiriman disimpan dan biaya fulfillment, packing, serta ongkir ditagihkan ke seller."),
-    Aksi("kirim", "Kirim", ("Dikemas",), "Dikirim", "Barang diserahkan ke ekspedisi dan stok fisik dikurangi."),
-    Aksi("selesai", "Selesaikan", ("Dikirim",), "Selesai", "Pesanan sudah diterima oleh penerima."),
-    # GUESS: a packed order can't be cancelled, because its fees are already charged.
-    Aksi("batalkan", "Batalkan", ("Baru", "Diproses"), "Dibatalkan",
-         "Pesanan dibatalkan dan stok yang sudah dibooking dilepas.", bahaya=True),
-]}
+PESANAN = Alur(
+    "proses-pesanan", "pesanan", "Pesanan", m.OutboundPesanan, "statuspesanan", "waktupesanan",
+    ("nomorpesanan", "namapembeli", "namatoko__nama_toko"), ["Nomor Pesanan", "Toko", "Pembeli", "Waktu"],
+    {a.kode: a for a in [
+        Aksi("proses", "Proses", ("Baru",), "Diproses", "Stok untuk pesanan ini akan dialokasikan."),
+        Aksi("kemas", "Kemas", ("Diproses",), "Dikemas", "Barang sudah diambil dari rak dan dikemas."),
+        Aksi("kirim", "Kirim", ("Dikemas",), "Dikirim",
+             "Barang keluar dari gudang: On Hand dikurangi dan riwayat stok dicatat."),
+        Aksi("selesai", "Selesaikan", ("Dikirim",), "Selesai", "Pesanan sudah diterima oleh pembeli."),
+        Aksi("batalkan", "Batalkan", ("Baru", "Diproses", "Dikemas"), "Dibatalkan",
+             "Pesanan dibatalkan dan stok yang sudah dialokasikan dilepas.", bahaya=True),
+    ]})
+
+PEMBELIAN = Alur(
+    "proses-pembelian", "pembelian", "Pembelian", m.InboundPembelian, "status", "waktu_dibuat",
+    ("nomor_pembelian", "nomor_resi", "nomor_pesanan_1688", "pemasok__pemasok"),
+    ["Nomor Pembelian", "Pemasok", "Gudang Tujuan", "Dibuat"],
+    {a.kode: a for a in [
+        Aksi("dikirim", "Tandai Dikirim", ("Dipesan",), "Dikirim",
+             "Pemasok sudah mengirim barang. Jumlahnya masuk ke On The Way."),
+        Aksi("terima", "Terima", ("Dikirim", "Diterima Sebagian"), "Selesai",
+             "Isi jumlah yang tiba sekarang dan berapa yang layak masuk stok. "
+             "Jika belum semua tiba, status menjadi Diterima Sebagian."),
+        # GUESS: once something has arrived, the purchase can't be cancelled.
+        Aksi("batalkan", "Batalkan", ("Dipesan", "Dikirim"), "Dibatalkan",
+             "Pembelian dibatalkan dan jumlahnya dikeluarkan dari On The Way.", bahaya=True),
+    ]})
+
+ALUR = {a.slug: a for a in (PESANAN, PEMBELIAN)}
 
 
 # ---------- reads ----------
 
 @dataclass
-class BarisPesanan:
+class Baris:
     id: str
-    invoice: str
-    toko: str
-    gudang: str
-    penerima: str
-    tanggal: date
     status: str
+    sel: list   # values under Alur.judul, starting with the id
     aksi: list
 
 
 @dataclass
-class Ringkasan(BarisPesanan):
-    alamat: str = ""
-    packing: str = ""
-    barang: list = field(default_factory=list)  # [{"nama", "jumlah"}]
-    stok: list = field(default_factory=list)    # [{"nama", "butuh", "siap_jual", "kurang"}]
+class Ringkasan(Baris):
+    info: list = field(default_factory=list)          # [(label, value)]
+    judul_barang: list = field(default_factory=list)
+    barang: list = field(default_factory=list)        # [{"sel": [...], "masalah": text or ""}]
+    sisa: dict = field(default_factory=dict)          # purchases: {sku: units still to arrive}
 
 
-def _data_baris(p):
-    return {"id": p.pk, "invoice": p.no_invoice_marketplace, "toko": str(p.toko), "gudang": str(p.gudang),
-            "penerima": p.nama_penerima, "tanggal": p.tanggal_pesanan, "status": p.status_pesanan,
-            "aksi": [a for a in AKSI.values() if p.status_pesanan in a.dari]}
+def _data_baris(alur, obj):
+    status = alur.status(obj)
+    if alur is PESANAN:
+        sel = [obj.pk, str(obj.namatoko), obj.namapembeli, obj.waktupesanan]
+    else:
+        sel = [obj.pk, obj.pemasok_id, obj.gudang_tujuan_id, obj.waktu_dibuat]
+    return {"id": obj.pk, "status": status, "sel": sel,
+            "aksi": [a for a in alur.aksi.values() if status in a.dari]}
 
 
-def daftar_pesanan(status, q="", halaman=None):
-    """One page of BarisPesanan with this status, oldest order first."""
-    qs = (m.Pesanan.objects.filter(status_pesanan=status).select_related("toko", "gudang")
-          .order_by("tanggal_pesanan", "id_pesanan"))
+def _semua(alur):
+    return alur.model.objects.select_related("namatoko" if alur is PESANAN else "pemasok")
+
+
+def daftar(alur, status, q="", halaman=None):
+    """One page of Baris with this status, oldest first."""
+    qs = _semua(alur).filter(**{alur.kolom_status: status}).order_by(alur.kolom_waktu, "pk")
     if q:
-        qs = qs.filter(Q(id_pesanan__icontains=q) | Q(no_invoice_marketplace__icontains=q)
-                       | Q(nama_penerima__icontains=q) | Q(toko__nama_toko__icontains=q))
+        cocok = Q()
+        for kolom in alur.cari:
+            cocok |= Q(**{f"{kolom}__icontains": q})
+        qs = qs.filter(cocok)
     page = Paginator(qs, 20).get_page(halaman)
-    page.object_list = [BarisPesanan(**_data_baris(p)) for p in page.object_list]
+    page.object_list = [Baris(**_data_baris(alur, o)) for o in page.object_list]
     return page
 
 
-def jumlah_per_status():
+def jumlah_per_status(alur):
     """[(status, count)] for every status, in flow order, including empty ones."""
-    ada = {r["status_pesanan"]: r["n"]
-           for r in m.Pesanan.objects.order_by().values("status_pesanan").annotate(n=Count("pk"))}
-    return [(status, ada.get(status, 0)) for status, _ in m.Pesanan.STATUS]
+    ada = {r[alur.kolom_status]: r["n"]
+           for r in alur.model.objects.order_by().values(alur.kolom_status).annotate(n=Count("pk"))}
+    return [(status, ada.get(status, 0)) for status, _ in alur.model.STATUS]
 
 
-def ringkasan_pesanan(id_pesanan):
-    """The order with its goods, or None if it doesn't exist."""
-    p = m.Pesanan.objects.select_related("toko", "gudang").filter(pk=id_pesanan).first()
-    if p is None:
+def ringkasan(alur, id_):
+    """The document with its goods, or None if it doesn't exist."""
+    obj = _semua(alur).filter(pk=id_).first()
+    if obj is None:
         return None
-    r = Ringkasan(**_data_baris(p), alamat=p.alamat_penerima, packing=p.opsi_packing)
-    r.barang = [{"nama": str(d.produk), "jumlah": d.jumlah} for d in p.detail.select_related("produk")]
-    if p.status_pesanan == "Baru":
-        butuh = _kebutuhan(p)
-        siap = {i.produk_id: i.stok_siap_jual
-                for i in m.Inventaris.objects.filter(gudang=p.gudang_id, produk__in=list(butuh))}
-        r.stok = [{"nama": str(pr), "butuh": butuh[pr.pk], "siap_jual": siap.get(pr.pk, 0),
-                   "kurang": siap.get(pr.pk, 0) < butuh[pr.pk]}
-                  for pr in m.Produk.objects.filter(pk__in=list(butuh))]
+    r = Ringkasan(**_data_baris(alur, obj))
+    r.info = list(zip(alur.judul[1:], r.sel[1:]))
+    if alur is PESANAN:
+        r.judul_barang = ["SKU", "Gudang", "Rak", "Jumlah", "Available"]
+        for d in obj.detail.select_related("skugudang"):
+            inv = d.skugudang
+            kurang = r.status == "Baru" and inv.tersedia < d.jumlah
+            r.barang.append({"sel": [str(inv), inv.warehouse_id, inv.shelf, d.jumlah, inv.tersedia],
+                             "masalah": "Stok kurang" if kurang else ""})
+    else:
+        r.judul_barang = ["SKU", "Dibeli", "Sudah tiba", "Masuk stok"]
+        detail = list(obj.detail.select_related("nomor_sku"))
+        stok = m.InventoryList.objects.in_bulk([d.nomor_sku_id for d in detail])
+        for d in detail:
+            r.barang.append({
+                "sel": [str(d.nomor_sku), d.jumlah_pembelian, d.jumlah_penerimaan_pembelian, d.jumlah_diterima],
+                "masalah": _masalah_sku(stok.get(d.nomor_sku_id), obj)})
+            r.sisa[d.nomor_sku_id] = d.jumlah_pembelian - d.jumlah_penerimaan_pembelian
     return r
 
 
 # ---------- stock helpers ----------
 
-def _kebutuhan(pesanan):
-    """{id_produk: units} the order takes from stock. A bundle takes its components."""
-    butuh = Counter()
-    for d in pesanan.detail.select_related("produk"):
-        if d.produk.is_bundling:
-            for k in d.produk.komponen.all():
-                butuh[k.komponen_id] += d.jumlah * k.qty
-        else:
-            butuh[d.produk_id] += d.jumlah
-    return butuh
+def _kunci_stok(sku):
+    """Lock these stock rows. Returns {sku: InventoryList}."""
+    # Always lock in key order, so two actions can't wait for each other.
+    return {i.pk: i for i in m.InventoryList.objects.select_for_update()
+            .filter(pk__in=list(sku)).order_by("pk")}
 
 
-def _kunci_stok(pesanan):
-    """Lock the order's stock rows. Returns [(inventaris, units)]."""
-    butuh = _kebutuhan(pesanan)
-    # Always lock in key order, so two orders can't wait for each other.
-    baris = list(m.Inventaris.objects.select_for_update()
-                 .filter(gudang=pesanan.gudang_id, produk__in=list(butuh)).order_by("pk"))
-    hilang = set(butuh) - {i.produk_id for i in baris}
-    if hilang:
-        raise AksiDitolak(f"Tidak ada Inventaris di gudang ini untuk produk: {', '.join(sorted(hilang))}.")
-    return [(i, butuh[i.produk_id]) for i in baris]
+def _stok_pesanan(pesanan):
+    """[(stock row, units)] of the order, locked."""
+    butuh = {d.skugudang_id: d.jumlah for d in pesanan.detail.all()}
+    stok = _kunci_stok(butuh)
+    return [(stok[sku], butuh[sku]) for sku in sorted(butuh)]
 
 
-def _lepas_booking(pesanan, kurangi_fisik):
-    for inv, n in _kunci_stok(pesanan):
-        if inv.stok_booked < n or (kurangi_fisik and inv.stok_fisik < n):
-            raise AksiDitolak(f"Data stok {inv.produk_id} tidak cocok dengan pesanan ini "
-                              f"(fisik {inv.stok_fisik}, booked {inv.stok_booked}, butuh {n}). "
-                              "Periksa Inventaris dulu.")
-        inv.stok_booked -= n
-        if kurangi_fisik:
-            inv.stok_fisik -= n
-        inv.save(update_fields=["stok_booked", "stok_fisik"])
+def _lepas_alokasi(inv, n):
+    if inv.order_allocated < n:
+        raise AksiDitolak(f"Data stok {inv.pk} tidak cocok dengan pesanan ini "
+                          f"(allocated {inv.order_allocated}, butuh {n}). Periksa Inventory List dulu.")
+    inv.order_allocated -= n
+
+
+def _masalah_sku(inv, pembelian):
+    """Why goods of this purchase can't go into this stock row, or ""."""
+    if inv is None:
+        return "SKU belum ada di Inventory List"
+    if inv.warehouse_id != pembelian.gudang_tujuan_id:
+        return f"SKU disimpan di {inv.warehouse_id}, bukan {pembelian.gudang_tujuan_id}"
+    return ""
+
+
+def _stok_pembelian(pembelian, periksa=True):
+    """({sku: detail}, {sku: locked stock row}) of the purchase."""
+    detail = {d.nomor_sku_id: d for d in pembelian.detail.all()}
+    if not detail:
+        raise AksiDitolak("Pembelian belum punya barang (Detail Pembelian).")
+    stok = _kunci_stok(detail)
+    if periksa:
+        masalah = [f"{sku}: {x}" for sku in sorted(detail) if (x := _masalah_sku(stok.get(sku), pembelian))]
+        if masalah:
+            raise AksiDitolak(f"Barang tidak bisa masuk stok. {'; '.join(masalah)}.")
+    return detail, stok
 
 
 def _id_baru(model, awalan):
-    """Next free ID, e.g. KRM-0026. Two at once can clash; _aksi turns that into an error message."""
+    """Next free ID, e.g. RWY-0026. Two at once can clash; _aksi turns that into an error message."""
     cocok = (re.fullmatch(re.escape(awalan) + r"([0-9]+)", pk)
              for pk in model.objects.filter(pk__startswith=awalan).values_list("pk", flat=True))
     return f"{awalan}{max((int(x.group(1)) for x in cocok if x), default=0) + 1:04}"
@@ -167,88 +219,129 @@ def _id_baru(model, awalan):
 
 # ---------- actions ----------
 
-def _aksi(kode):
-    """Run an action on the locked order, all or nothing, then move it to the next status."""
-    aksi = AKSI[kode]
+def _aksi(alur, kode):
+    """Run an action on the locked row, all or nothing, then move it to the next status.
+
+    The function may return a different next status. The wrapper returns the new status.
+    """
+    aksi = alur.aksi[kode]
 
     def decorator(fn):
         @wraps(fn)
-        def wrapper(id_pesanan, **data):
+        def wrapper(id_, akun="", **data):
             try:
                 with transaction.atomic():
-                    pesanan = m.Pesanan.objects.select_for_update().filter(pk=id_pesanan).first()
-                    if pesanan is None:
-                        raise AksiDitolak("Pesanan tidak ditemukan.")
+                    obj = alur.model.objects.select_for_update().filter(pk=id_).first()
+                    if obj is None:
+                        raise AksiDitolak(f"{alur.nama} tidak ditemukan.")
                     # Checked after locking, so a double click can't run the action twice.
-                    if pesanan.status_pesanan not in aksi.dari:
-                        raise AksiDitolak(aksi.tolak(pesanan.status_pesanan))
-                    fn(pesanan, **data)
-                    pesanan.status_pesanan = aksi.ke
-                    pesanan.save(update_fields=["status_pesanan"])
+                    if alur.status(obj) not in aksi.dari:
+                        raise AksiDitolak(alur.tolak(aksi, alur.status(obj)))
+                    ke = fn(obj, akun, **data) or aksi.ke
+                    setattr(obj, alur.kolom_status, ke)
+                    obj.save()
+                    return ke
             except IntegrityError as e:
                 raise AksiDitolak("Data bentrok dengan perubahan lain. Silakan coba lagi.") from e
+        alur.jalankan[kode] = wrapper
         return wrapper
     return decorator
 
 
-@_aksi("proses")
-def proses(pesanan):
-    detail = list(pesanan.detail.select_related("produk"))
-    if not detail:
+@_aksi(PESANAN, "proses")
+def proses(pesanan, akun):
+    stok = _stok_pesanan(pesanan)
+    if not stok:
         raise AksiDitolak("Pesanan belum punya barang (Detail Pesanan).")
-    for d in detail:
-        if d.produk.is_bundling and not d.produk.komponen.exists():
-            raise AksiDitolak(f"Bundle {d.produk} belum punya Komponen Bundle.")
-    stok = _kunci_stok(pesanan)
-    kurang = [f"{inv.produk} (butuh {n}, siap jual {inv.stok_siap_jual})"
-              for inv, n in stok if inv.stok_siap_jual < n]
+    kurang = [f"{inv} (butuh {n}, available {inv.tersedia})" for inv, n in stok if inv.tersedia < n]
     if kurang:
         raise AksiDitolak(f"Stok tidak cukup: {'; '.join(kurang)}.")
     for inv, n in stok:
-        inv.stok_booked += n
-        inv.save(update_fields=["stok_booked"])
+        inv.order_allocated += n
+        inv.save(update_fields=["order_allocated"])
 
 
-@_aksi("kemas")
-def kemas(pesanan, *, nama_ekspedisi, layanan, ongkir):
-    data = {"nama_ekspedisi": nama_ekspedisi, "layanan": layanan, "ongkir": ongkir,
-            "status_pengiriman": "Menunggu Pickup"}
-    # A Pengiriman may already have been added by hand from the table screens.
-    if not m.Pengiriman.objects.filter(pesanan=pesanan).update(**data):
-        m.Pengiriman.objects.create(id_pengiriman=_id_baru(m.Pengiriman, "KRM-"), pesanan=pesanan, **data)
-    packing = BIAYA_PACKING_STANDAR if pesanan.opsi_packing == "Standar" else BIAYA_PACKING_LAIN
-    for jenis, nominal in [("Biaya Fulfillment", BIAYA_FULFILLMENT), ("Biaya Packing", packing), ("Ongkir", ongkir)]:
-        m.MutasiTagihan.objects.create(id_mutasi=_id_baru(m.MutasiTagihan, "MUT-"), pesanan=pesanan,
-                                       jenis_mutasi=jenis, nominal=-nominal,
-                                       tanggal_transaksi=timezone.localdate())
+@_aksi(PESANAN, "kemas")
+def kemas(pesanan, akun):
+    pass  # only the status changes
 
 
-@_aksi("kirim")
-def kirim(pesanan, *, no_resi):
-    pengiriman = m.Pengiriman.objects.filter(pesanan=pesanan).first()
-    if pengiriman is None:
-        raise AksiDitolak("Pesanan ini belum punya data Pengiriman.")
-    if m.Pengiriman.objects.filter(no_resi=no_resi).exclude(pk=pengiriman.pk).exists():
-        raise AksiDitolak(f"No. resi {no_resi} sudah dipakai pengiriman lain.")
-    _lepas_booking(pesanan, kurangi_fisik=True)
-    pengiriman.no_resi = no_resi
-    pengiriman.status_pengiriman = "Diserahkan"
-    pengiriman.waktu_handover = timezone.now()
-    pengiriman.save()
+@_aksi(PESANAN, "kirim")
+def kirim(pesanan, akun, *, no_paket):
+    riwayat = m.RiwayatStokMarketplace.objects.create(
+        nodaftar=_id_baru(m.RiwayatStokMarketplace, "RWY-"), nama_toko_marketplace_id=pesanan.namatoko_id,
+        nopaket=no_paket, akun=akun, jenis="Penjualan")
+    for inv, n in _stok_pesanan(pesanan):
+        _lepas_alokasi(inv, n)
+        if inv.on_hand < n:
+            raise AksiDitolak(f"On Hand {inv.pk} hanya {inv.on_hand}, butuh {n}. Periksa Inventory List dulu.")
+        sku, _ = m.RiwayatStokSku.objects.update_or_create(nomor_sku=inv.pk, defaults={
+            "gudang_id": inv.warehouse_id, "nomorrak": inv.shelf, "judul_sku": inv.title})
+        m.RiwayatStokDetail.objects.create(nodaftar=riwayat, nomor_sku=sku, stok_awal=inv.on_hand, perubahan=-n)
+        inv.on_hand -= n
+        inv.save(update_fields=["order_allocated", "on_hand"])
 
 
-@_aksi("selesai")
-def selesaikan(pesanan):
-    m.Pengiriman.objects.filter(pesanan=pesanan).update(status_pengiriman="Terkirim")
+@_aksi(PESANAN, "selesai")
+def selesaikan(pesanan, akun):
+    pass  # only the status changes
 
 
-@_aksi("batalkan")
-def batalkan(pesanan):
-    if pesanan.status_pesanan in STATUS_BOOKED:
-        _lepas_booking(pesanan, kurangi_fisik=False)
+@_aksi(PESANAN, "batalkan")
+def batalkan(pesanan, akun):
+    if pesanan.statuspesanan in STATUS_BOOKED:
+        for inv, n in _stok_pesanan(pesanan):
+            _lepas_alokasi(inv, n)
+            inv.save(update_fields=["order_allocated"])
 
 
-JALANKAN = {"proses": proses, "kemas": kemas, "kirim": kirim, "selesai": selesaikan, "batalkan": batalkan}
+@_aksi(PEMBELIAN, "dikirim")
+def tandai_dikirim(pembelian, akun, *, nomor_resi=""):
+    detail, stok = _stok_pembelian(pembelian)
+    for sku, d in detail.items():
+        stok[sku].on_the_way += d.jumlah_pembelian
+        stok[sku].save(update_fields=["on_the_way"])
+    pembelian.nomor_resi = nomor_resi or pembelian.nomor_resi
+    pembelian.waktu_dikirim = timezone.now()
+
+
+@_aksi(PEMBELIAN, "terima")
+def terima(pembelian, akun, *, jumlah):
+    """jumlah = {sku: (units that arrived now, units of those accepted into stock)}.
+
+    No stock history is written: in the ERD every history entry belongs to a marketplace shop.
+    """
+    detail, stok = _stok_pembelian(pembelian)
+    if not any(tiba for tiba, _ in jumlah.values()):
+        raise AksiDitolak("Isi jumlah tiba untuk minimal satu barang.")
+    for sku, (tiba, diterima) in jumlah.items():
+        d = detail.get(sku)
+        if d is None:
+            raise AksiDitolak(f"{sku} tidak ada di pembelian ini.")
+        sisa = d.jumlah_pembelian - d.jumlah_penerimaan_pembelian
+        if not 0 <= tiba <= sisa:
+            raise AksiDitolak(f"{sku}: jumlah tiba {tiba} melebihi sisa pembelian {sisa}.")
+        if not 0 <= diterima <= tiba:
+            raise AksiDitolak(f"{sku}: jumlah masuk stok {diterima} melebihi jumlah tiba {tiba}.")
+        inv = stok[sku]
+        d.jumlah_penerimaan_pembelian += tiba
+        d.jumlah_diterima += diterima
+        d.save(update_fields=["jumlah_penerimaan_pembelian", "jumlah_diterima"])
+        inv.on_hand += diterima
+        inv.on_the_way = max(inv.on_the_way - tiba, 0)
+        inv.save(update_fields=["on_hand", "on_the_way"])
+    pembelian.waktu_diterima = timezone.now()
+    if any(d.jumlah_penerimaan_pembelian < d.jumlah_pembelian for d in detail.values()):
+        return "Diterima Sebagian"
+
+
+@_aksi(PEMBELIAN, "batalkan")
+def batalkan_pembelian(pembelian, akun):
+    if pembelian.status == "Dikirim":
+        detail, stok = _stok_pembelian(pembelian, periksa=False)
+        for sku, inv in stok.items():
+            inv.on_the_way = max(inv.on_the_way - detail[sku].jumlah_pembelian, 0)
+            inv.save(update_fields=["on_the_way"])
 
 
 # ---------- guard for the generic table screens ----------
@@ -258,35 +351,31 @@ def alasan_terkunci(obj, hapus=False):
 
     Call it inside a transaction: it locks the order so its status can't change meanwhile.
     """
-    if isinstance(obj, m.KomponenBundle):
-        if m.Pesanan.objects.filter(status_pesanan__in=STATUS_BOOKED, detail__produk=obj.bundle_id).exists():
-            return "Komponen tidak bisa diubah karena bundle ini ada di pesanan yang sedang diproses."
-        return None
-    if isinstance(obj, m.Pesanan):
-        id_pesanan = obj.pk
-    elif isinstance(obj, m.DetailPesanan):
-        id_pesanan = obj.pesanan_id
+    if isinstance(obj, m.OutboundPesanan):
+        alur, id_ = PESANAN, obj.pk
+    elif isinstance(obj, m.OutboundDetailPesanan):
+        alur, id_ = PESANAN, obj.nomorpesanan_id
+    elif isinstance(obj, m.InboundPembelian):
+        alur, id_ = PEMBELIAN, obj.pk
+    elif isinstance(obj, m.InboundDetailPembelian):
+        alur, id_ = PEMBELIAN, obj.nomor_pembelian_id
     else:
         return None
-    status = (m.Pesanan.objects.select_for_update().filter(pk=id_pesanan)
-              .values_list("status_pesanan", flat=True).first())
-    boleh = ("Baru", "Dibatalkan") if hapus else ("Baru",)
-    if status is None or status in boleh:  # None: a new order
+    status = (alur.model.objects.select_for_update().filter(pk=id_)
+              .values_list(alur.kolom_status, flat=True).first())
+    awal = alur.model.STATUS[0][0]
+    boleh = (awal, "Dibatalkan") if hapus else (awal,)
+    if status is None or status in boleh:  # None: a new row
         return None
-    return f"Pesanan {id_pesanan} berstatus {status}, jadi tidak bisa diubah atau dihapus dari sini."
+    return f"{alur.nama} {id_} berstatus {status}, jadi tidak bisa diubah atau dihapus dari sini."
 
 
 # ---------- repair ----------
 
-def selisih_booked():
-    """([(inventaris, correct Stok Booked)] for wrong rows, {(gudang, produk): units} without a stock row)."""
+def selisih_allocated():
+    """[(stock row, correct Order Allocated)] for every row that is wrong."""
     harus = Counter()
-    for p in m.Pesanan.objects.filter(status_pesanan__in=STATUS_BOOKED):
-        for id_produk, n in _kebutuhan(p).items():
-            harus[(p.gudang_id, id_produk)] += n
-    beda = []
-    for inv in m.Inventaris.objects.select_for_update().order_by("pk"):
-        benar = harus.pop((inv.gudang_id, inv.produk_id), 0)
-        if benar != inv.stok_booked:
-            beda.append((inv, benar))
-    return beda, dict(harus)
+    for d in m.OutboundDetailPesanan.objects.filter(nomorpesanan__statuspesanan__in=STATUS_BOOKED):
+        harus[d.skugudang_id] += d.jumlah
+    return [(inv, harus[inv.pk]) for inv in m.InventoryList.objects.select_for_update().order_by("pk")
+            if harus[inv.pk] != inv.order_allocated]

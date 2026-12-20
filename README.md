@@ -1,8 +1,9 @@
-# Panel Logistik (fulfillment / 3PL) — starter
+# Panel Logistik
 
-Starter website for the Database Technology final project (Output 5: website with an ORM).
-All 12 tables from the ERD (`docs/erd/erd.mmd`) are
-Django ORM models with seed data and working list / detail / create / edit / delete screens.
+Website for the Database Technology final project (Output 5: website with an ORM). Staff of a business that
+sells its own stock on marketplaces use it to manage warehouses, shelves, stock, purchases and orders.
+All 17 tables from the ERD (`docs/erd/erd.mmd`) are Django ORM models with seed data and working
+list / detail / create / edit / delete screens.
 
 ## Stack and why
 
@@ -24,7 +25,7 @@ python -m venv venv
 # Windows:  venv\Scripts\activate      macOS/Linux:  source venv/bin/activate
 pip install -r requirements.txt
 # optional: copy .env.example to .env and set DATABASE_URL to use Supabase instead of SQLite
-python manage.py migrate        # create the 12 tables from the models
+python manage.py migrate        # create the 17 tables from the models
 python manage.py seed           # fill them with sample data (wipes old rows; never run it against Supabase twice)
 python manage.py createsuperuser  # your login: every page needs one
 python manage.py runserver      # open http://127.0.0.1:8000 and log in
@@ -40,63 +41,59 @@ Deploying to Vercel + Supabase: see **[DEPLOY.md](DEPLOY.md)**.
 
 ```
 panel/settings.py                      database (DATABASE_URL or SQLite), language (id), timezone, Vercel settings
-logistik/models.py                     the 12 ORM models = the ERD (Output 3 must match this file)
-logistik/migrations/0001_initial.py    generated SQL schema (screenshot for Output 2)
-logistik/migrations/0002_...rls...     turns on Supabase Row Level Security (PostgreSQL only)
+logistik/models.py                     the 17 ORM models = the ERD (Output 3 must match this file)
+logistik/migrations/0005_erd_17_tabel.py   SQL schema of the current ERD (screenshot for Output 2)
+logistik/migrations/0001 to 0004       the old 12-table schema and its removal; keep them, the live database needs them
 logistik/registry.py                   which tables show in the menu and which columns the list shows
-logistik/services.py                   order-processing rules and queries; the file to change if the ERD changes
-logistik/views.py                      one set of CRUD views reused for all tables, plus the Proses Pesanan screens
+logistik/services.py                   order and purchase rules and queries; the file to change if the ERD changes
+logistik/views.py                      one set of CRUD views reused for all tables, plus the two Proses screens
 logistik/templates/logistik/           HTML pages (base layout, dashboard, list, detail, form, delete)
 logistik/management/commands/seed.py   sample data script (Juleo's file)
-logistik/management/commands/hitung_ulang_booked.py   recalculates Stok Booked from the orders (--simpan to save)
-logistik/tests.py                      smoke tests and order-flow tests (Juleo / QA)
+logistik/management/commands/hitung_ulang_allocated.py   recalculates Order Allocated from the orders (--simpan to save)
+logistik/tests.py                      ERD check, smoke tests and flow tests (Juleo / QA)
+docs/adr/                              decisions and their consequences
 ```
 
 Show the actual SQL Django generated (good for Output 2):
-`python manage.py sqlmigrate logistik 0001`
+`python manage.py sqlmigrate logistik 0005`
 
-## Proses Pesanan
+## Proses Pesanan and Proses Pembelian
 
-**Proses Pesanan** in the menu takes an order through Baru → Diproses → Dikemas → Dikirim → Selesai, or cancels it
-before packing. Stock, Pengiriman and fees are updated along the way, so the status can't be edited in the Pesanan table.
-Rules and go-live steps: [`.scratch/proses-pesanan/spec.md`](.scratch/proses-pesanan/spec.md).
+**Proses Pesanan** takes an order through Baru → Diproses → Dikemas → Dikirim → Selesai. **Proses Pembelian** takes a
+purchase through Dipesan → Dikirim → Selesai, also when goods arrive in parts. Stock is updated along the way, so the
+status can't be edited in the tables. Rules: [`.scratch/proses-pesanan/spec.md`](.scratch/proses-pesanan/spec.md).
 
 ## ERD → ORM mapping
 
 | ERD | ORM |
 |---|---|
-| Table `PESANAN` | `class Pesanan(models.Model)` with `db_table = "pesanan"` |
-| PK `id_pesanan` (string) | `CharField(primary_key=True)` — IDs like `PSN-0001` are typed in on create |
-| FK `id_toko` | `ForeignKey(TokoIntegrasi, db_column="id_toko")` |
-| 1 : 0..1 `PESANAN – PENGIRIMAN` | `OneToOneField` (FK + UNIQUE) |
-| "unique with id_produk" | `UniqueConstraint(fields=[...])` in `Meta` |
-| `stok_siap_jual`, `saldo_deposit` (derived, not columns) | Python `@property`, computed on read |
+| Table `OUTBOUND_PESANAN` | `class OutboundPesanan(models.Model)` with `db_table = "outbound_pesanan"` |
+| PK `NomorPesanan` (string) | `nomorpesanan = CharField(primary_key=True)`, typed in on create |
+| FK `NamaToko` | `ForeignKey(TokoMarketplace, db_column="namatoko")` |
+| Two-part PK, e.g. `RAK_AREA` | `CompositePrimaryKey("gudang", "nama_rak")` |
+| FK to a two-part PK (`Warehouse` + `Shelf`) | `ForeignObject`, plus a real constraint from migration 0005 on PostgreSQL |
+| `Available_For_Warehouse`, `Subtotal_Produk`, `StokBaru` | `GeneratedField`: a real column the database calculates |
 
-Column names in the database are exactly the ERD names, so the Day 7 check "ERD matches the
-tables 100%" can be done by comparing `sqlmigrate` output with the ERD.
+Names in the database are the ERD names in lowercase. `python manage.py test` compares every table, column, type, PK and
+FK with `docs/erd/erd.mmd`, so the check "ERD matches the tables 100%" is automatic.
 
 ## Guesses to confirm (search the code for `GUESS`)
 
-These are not in the ERD; Orlando and Celestyne should confirm or change them before schema freeze.
+1. Choice lists for both statuses, `Marketplace`, `Sales_Status` and `SKU_Type`.
+2. `Jumlah_Penerimaan_Pembelian` = units that arrived; `Jumlah_Diterima` = units accepted into stock.
+3. A purchase can't be cancelled once something has arrived.
+4. Available = On Hand − Order Allocated − Promo Reserved.
+5. Delete rules: detail lines and Rak SKU go with their parent (CASCADE); anything else still in use can't be deleted (PROTECT).
+6. Seed data is placeholder, with a fixed random seed so everyone gets the same rows.
 
-1. Choice lists for `platform`, `status_koneksi`, `status_inbound`, `status_pesanan`, `opsi_packing`,
-   `status_pengiriman`, `jenis_mutasi`.
-2. `no_resi` is empty until the courier picks up the parcel, and unique when filled.
-3. Delete rules: deleting a Seller deletes its toko/produk/inbound/mutasi (CASCADE); a Gudang, Produk or
-   Toko that is still used by a pesanan/inbound **cannot** be deleted (PROTECT).
-4. Validation: `stok_booked ≤ stok_fisik`; `lolos_qc + rusak ≤ dikirim`; `tanggal_diterima ≥ tanggal_kirim`;
-   a mutasi's pesanan must belong to the same seller.
-5. Sign of `nominal`: positive = top up, negative = fee. Saldo = sum of all mutasi.
-6. Seed data is placeholder (Indonesian names and products, fixed random seed so everyone gets the same rows).
-7. Order fees: fulfillment Rp 3.500, packing Rp 2.000 (Standar) or Rp 5.000 (other). See `services.py`.
-8. A packed order can't be cancelled, because its fees are already charged.
+What this ERD can't record is listed in [ADR 0002](docs/adr/0002-erd-17-tabel-stok-sendiri.md).
 
 ## Split the work
 
 - **Orlando**: confirm the guesses, freeze `models.py`, then `makemigrations` and commit the migration.
-- **Melvin**: add business screens on top of the generic CRUD (e.g. "proses pesanan" that books stock).
+- **Melvin**: build on the Proses Pesanan and Proses Pembelian screens (rules in `services.py`).
 - **Aaron**: styling in `base.html`, nicer forms, dashboard.
 - **Juleo**: replace the lists at the top of `seed.py` with the team's data, run `python manage.py test`.
 - **Jowi**: screenshots of dashboard, a list, a detail page with child tables, a form with a validation error.
 
-If the team changes a model: edit `models.py`, run `python manage.py makemigrations` then `migrate`.
+If the team changes a model: edit `docs/erd/erd.mmd` and `models.py`, run `python manage.py makemigrations` then `migrate`.

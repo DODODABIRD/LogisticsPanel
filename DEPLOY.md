@@ -36,18 +36,18 @@ copy .env.example .env               # macOS/Linux: cp .env.example .env  (skip 
 Open `.env` and set `DATABASE_URL` to the **Session pooler** string (port 5432). Then:
 
 ```bash
-python manage.py migrate             # creates the 12 tables (+ Django's own) in Supabase
+python manage.py migrate             # creates the 17 tables (+ Django's own) in Supabase
 python manage.py seed                # sample data: run this ONCE, see the warning below
 python manage.py createsuperuser     # your own login (required: every page needs one)
 python manage.py runserver           # log in at http://127.0.0.1:8000 and check it shows Supabase data
 ```
 
 > ⚠️ **Never run `seed` against Supabase again after the first time.** It deletes every row in all
-> 12 tables before inserting the sample data, so it would wipe everything the team has entered.
+> 17 tables before inserting the sample data, so it would wipe everything the team has entered.
 > Before running `seed` on your laptop, check that `DATABASE_URL` in your `.env` is empty (SQLite).
 
-In Supabase → **Table Editor** you should now see `seller`, `pesanan`, `inventaris` and the rest.
-Migration `0002` turns on Row Level Security for every table, so Supabase's public REST API can't
+In Supabase → **Table Editor** you should now see `gudang`, `inventory_list`, `outbound_pesanan` and the rest.
+Migrations `0002` and `0005` turn on Row Level Security for every table, so Supabase's public REST API can't
 read or change them; only the website can. The Security Advisor should show no "RLS disabled" errors.
 
 ## 3. Add teammates to the GitHub repo
@@ -89,16 +89,33 @@ Every push to `main` deploys again automatically. Each branch or PR gets its own
 Changing the schema later: edit `models.py`, run `makemigrations` and `migrate` on your laptop
 (with the session pooler URL in `.env`), commit the new migration file, push.
 
+New tables need Row Level Security too: copy the `khusus_postgres` step from migration `0005` into the new migration.
+
+### One-time switch to the 17-table ERD
+
+Migration `0004` **deletes the old 12 tables and their data**. Logins are kept. Do this once:
+
+1. Ask the team to stop entering data.
+2. Back up with the **old** code (commit `3455300`) and `.env` pointing at Supabase:
+   `python manage.py dumpdata logistik -o <a folder outside this public repo>/backup.json`.
+3. Push the new code. The site shows errors until step 4 is done.
+4. Run `python manage.py migrate`, then `python manage.py seed` (this one time, on the empty tables).
+5. Set `DATABASE_URL` in `.env` back to empty, and run the checklist below.
+
+To undo: `python manage.py migrate logistik 0003`, put the old code back, then `python manage.py loaddata <backup.json>`.
+
 ## 5. Check the live site (Juleo)
 
 - [ ] Opening the site while logged out shows the **Masuk** (login) page, not the dashboard
 - [ ] A wrong password shows "Username atau password salah"; your real account logs you in
-- [ ] Dashboard loads, the menu shows 12 tables, and your username shows at the bottom of the menu
+- [ ] Dashboard loads, the menu shows 17 tables, and your username shows at the bottom of the menu
 - [ ] Page styling (CSS) loads on the login page and the dashboard
 - [ ] Each list page opens; search works
 - [ ] Add a Gudang, edit it, delete it
-- [ ] Try deleting a Gudang that has pesanan: you get a red "tidak bisa dihapus" message
-- [ ] Set stok booked > stok fisik on an Inventaris: you get a validation error
+- [ ] Try deleting a Gudang that has SKUs: you get a red "tidak bisa dihapus" message
+- [ ] Set Promo Reserved higher than On Hand on an Inventory List row: you get a validation error
+- [ ] Take one order from Baru to Dikirim: On Hand drops and Riwayat Stok Detail has a new row
+- [ ] Take one purchase from Dipesan to Selesai: On Hand rises
 - [ ] **Keluar** (logout) sends you back to the login page, and the dashboard needs a login again
 - [ ] `/admin/` login works with the superuser account
 
@@ -107,7 +124,7 @@ Changing the schema later: edit `models.py`, run `makemigrations` and `migrate` 
 | What you see | Fix |
 |---|---|
 | `Server Error (500)` | Add `DEBUG=1` in Vercel env vars, redeploy, read the error, then remove it again |
-| `relation "pesanan" does not exist` | Step 2 wasn't run against this Supabase project. Run `migrate` with the session pooler URL |
+| `relation "inventory_list" does not exist` | Step 2 wasn't run against this Supabase project. Run `migrate` with the session pooler URL |
 | `password authentication failed` | Wrong password, or it has symbols. Reset it in Supabase → Database settings, letters and digits only |
 | `prepared statement ... already exists` | Shouldn't happen: settings already turn prepared statements off. Check `DATABASE_URL` is the 6543 one |
 | `DisallowedHost` or `CSRF verification failed` on a custom domain | Add env var `EXTRA_HOSTS=yourdomain.com` |

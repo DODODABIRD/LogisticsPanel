@@ -1,10 +1,17 @@
-# BigSeller Features for the 15-Table 3NF ERD
+# BigSeller features and the 17-table ERD
 
-- Multi-store listing mapping & SKU sync across Shopee, TikTok, and Lazada (`TOKO`, `PRODUK_MARKETPLACE`, `PRODUK`).
-- Shelf and area picking locations with rack notes for warehouse picking lists (`GUDANG`, `AREA_GUDANG`, `RAK`, `RAK_CATATAN`).
-- Real-time available stock, low-stock alerts, and days-of-stock forecasting by category (`INVENTARIS`, `KATEGORI`, `PRODUK`).
-- Automatic stock movement audit log for sales, purchases, and returns (`RIWAYAT_STOK`).
-- 1688 purchase order tracking, partial/damaged receiving, and landed cost splitting (`PEMASOK`, `INBOUND`, `DETAIL_INBOUND`).
-- Unified order processing queue, COD/Prepaid split, and store GMV analytics (`OUTBOUND_PESANAN`, `DETAIL_OUTBOUND`, `TOKO`).
-- Optional add-on: courier tracking and handover status (`Pengiriman`).
-- Optional add-on: virtual bundle SKUs that deduct component stock (`KomponenBundle`).
+Covered by the ERD ([`erd/erd.mmd`](erd/erd.mmd)):
+
+- Marketplace products and the stock SKU each order line takes, across Shopee, Tokopedia, TikTok Shop and Lazada (`TOKO_MARKETPLACE`, `PRODUK_MARKETPLACE`, `OUTBOUND_DETAIL_PESANAN`).
+- Shelf and area locations with shelf notes for picking (`GUDANG`, `RAK_AREA`, `RAK_SKU`).
+- Available stock, low-stock alerts and days-of-stock forecast by category (`INVENTORY_LIST`, `KATEGORI_TERSIER`, `KATEGORI_SEKUNDER`).
+- Stock history for sales (`RIWAYAT_STOK_MARKETPLACE`, `RIWAYAT_STOK_DETAIL`, `RIWAYAT_STOK_SKU`).
+- 1688 purchases, partial and damaged receiving, shared cost per unit (`PEMASOK`, `INBOUND_PEMBELIAN`, `INBOUND_DETAIL_PEMBELIAN`, `INBOUND_PRODUCT`).
+- One order queue, COD/Prepaid split and sales per shop (`OUTBOUND_PESANAN`, `OUTBOUND_DETAIL_PESANAN`).
+
+Not possible with this ERD:
+
+- Stock history for purchases (every entry needs a marketplace shop).
+- Courier tracking and handover status.
+- Bundle SKUs that take component stock.
+- The same SKU in more than one warehouse.

@@ -1,6 +1,6 @@
 # 0001: A Mutasi Tagihan belongs to exactly one of Seller or Pesanan
 
-**Status:** accepted (2026-12-13, ERD v12)
+**Status:** superseded by [ADR 0002](0002-erd-17-tabel-stok-sendiri.md) (accepted 2026-12-13; the tables were dropped 2026-12-20)
 
 ## Context
 Order fees (Biaya Fulfillment, Biaya Packing, Ongkir) used to store both `id_seller` and `id_pesanan`. The seller is already reachable through `pesanan → toko → seller`, so the two could disagree, and the model had to check by hand that they matched.

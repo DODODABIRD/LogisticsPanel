@@ -1,429 +1,432 @@
-"""ORM models for the Logistic Panel (fulfillment / 3PL).
+"""ORM models for Panel Logistik: one class per table in the 17-table ERD (docs/erd/erd.mmd).
 
-One class per table in the 12-table ERD (docs/erd/erd.mmd).
-docs/erd/erd-vs-models.md records the column-by-column comparison.
-Table and column names match the ERD exactly, so the ERD and the real database
-line up 1:1 for the Day 7 audit.
+Attribute and database names are the ERD names in lowercase (NomorPesanan ->
+nomorpesanan), so SQL written with the ERD's names works in PostgreSQL without
+quotes. tests.ErdTest compares every table, column, PK and FK with the ERD.
 
-Lines marked "GUESS:" are decisions the ERD does not spell out. The team
-(Orlando + Celestyne) should confirm or change them at schema freeze.
+Lines marked "GUESS:" are decisions the ERD does not spell out. The team should
+confirm or change them.
 """
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import CASCADE, PROTECT, F, Q
+from django.utils import timezone
 
 
-class Seller(models.Model):
-    id_seller = models.CharField("ID Seller", max_length=20, primary_key=True)
-    nama_bisnis = models.CharField("Nama Bisnis", max_length=100)
-    email = models.EmailField("Email", unique=True)
-    no_hp = models.CharField("No. HP", max_length=20)
-    # saldo_deposit is NOT stored (it was removed in the corrected ERD because it
-    # can be derived): it is the sum of this seller's MUTASI_TAGIHAN rows, i.e.
-    # its own top-ups plus the fees charged on its Pesanan.
+# ---------- column helpers ----------
 
-    def mutasi_semua(self):
-        return MutasiTagihan.objects.filter(
-            models.Q(seller=self) | models.Q(pesanan__toko__seller=self))
-
-    @property
-    def saldo_deposit(self):
-        return self.mutasi_semua().aggregate(s=models.Sum("nominal"))["s"] or Decimal("0")
-
-    class Meta:
-        db_table = "seller"
-        ordering = ["id_seller"]
-        verbose_name = "Seller"
-        verbose_name_plural = "Seller"
-
-    def __str__(self):
-        return f"{self.id_seller} - {self.nama_bisnis}"
+def teks(label, panjang=100, **kw):
+    return models.CharField(label, max_length=panjang, **kw)
 
 
-class TokoIntegrasi(models.Model):
-    PLATFORM = [
-        ("Shopee", "Shopee"),
-        ("Tokopedia", "Tokopedia"),
-        ("TikTok Shop", "TikTok Shop"),
-        ("Lazada", "Lazada"),
-    ]  # GUESS: platform list
-    STATUS = [("Terhubung", "Terhubung"), ("Terputus", "Terputus")]  # GUESS
+def opsional(label, panjang=100):
+    return teks(label, panjang, blank=True, default="")
 
-    id_toko = models.CharField("ID Toko", max_length=20, primary_key=True)
-    seller = models.ForeignKey(
-        Seller, on_delete=models.CASCADE, db_column="id_seller",
-        related_name="toko", verbose_name="Seller",
-    )
-    platform = models.CharField("Platform", max_length=30, choices=PLATFORM)
-    nama_toko = models.CharField("Nama Toko", max_length=100)
-    api_token = models.CharField("API Token", max_length=255)
-    status_koneksi = models.CharField(
-        "Status Koneksi", max_length=20, choices=STATUS, default="Terhubung"
-    )
 
-    class Meta:
-        db_table = "toko_integrasi"
-        ordering = ["id_toko"]
-        verbose_name = "Toko Integrasi"
-        verbose_name_plural = "Toko Integrasi"
+def uang(label, **kw):
+    return models.DecimalField(label, max_digits=14, decimal_places=2, **kw)
 
-    def __str__(self):
-        return f"{self.nama_toko} ({self.platform})"
 
+def ukuran(label, **kw):
+    """A weight or dimension, empty when nobody measured it."""
+    return models.DecimalField(label, max_digits=10, decimal_places=2, null=True, blank=True, **kw)
+
+
+def jumlah(label, **kw):
+    return models.PositiveIntegerField(label, **kw)
+
+
+def waktu(label):
+    return models.DateTimeField(label, null=True, blank=True)
+
+
+def fk(model, label, related_name, on_delete=PROTECT, db_column=None):
+    return models.ForeignKey(model, on_delete=on_delete, db_column=db_column,
+                             related_name=related_name, verbose_name=label)
+
+
+def fk_rak(gudang, nama_rak, related_name, on_delete=PROTECT):
+    """Link to RAK_AREA through its two-part key.
+
+    A normal ForeignKey can't point at a composite key. This joins and enforces
+    on_delete in Django; migration 0005 adds the real constraint in PostgreSQL.
+    """
+    return models.ForeignObject(
+        RakArea, on_delete=on_delete, from_fields=[gudang, nama_rak], to_fields=["gudang", "nama_rak"],
+        related_name=related_name, editable=False, verbose_name="Rak")
+
+
+def _cek_rak(gudang_id, nama_rak, kolom):
+    if gudang_id and nama_rak and not RakArea.objects.filter(gudang=gudang_id, nama_rak=nama_rak).exists():
+        raise ValidationError({kolom: f"Rak {nama_rak} tidak ada di {gudang_id}."})
+
+
+# ---------- Gudang ----------
 
 class Gudang(models.Model):
-    id_gudang = models.CharField("ID Gudang", max_length=20, primary_key=True)
-    nama_gudang = models.CharField("Nama Gudang", max_length=100)
-    kota = models.CharField("Kota", max_length=50)
-    alamat_lengkap = models.TextField("Alamat Lengkap")
-    kapasitas_rak = models.PositiveIntegerField("Kapasitas Rak")
+    nama_gudang = teks("Nama Gudang", primary_key=True)
+    alamat = models.TextField("Alamat")
 
     class Meta:
         db_table = "gudang"
-        ordering = ["id_gudang"]
-        verbose_name = "Gudang"
-        verbose_name_plural = "Gudang"
+        ordering = ["nama_gudang"]
+        verbose_name = verbose_name_plural = "Gudang"
 
     def __str__(self):
-        return f"{self.nama_gudang} ({self.kota})"
+        return self.nama_gudang
 
 
-class Produk(models.Model):
-    id_produk = models.CharField("ID Produk", max_length=20, primary_key=True)
-    seller = models.ForeignKey(
-        Seller, on_delete=models.CASCADE, db_column="id_seller",
-        related_name="produk", verbose_name="Seller",
-    )
-    sku_kode = models.CharField("Kode SKU", max_length=50)
-    nama_produk = models.CharField("Nama Produk", max_length=150)
-    berat_gram = models.PositiveIntegerField("Berat (gram)")
-    panjang_cm = models.PositiveIntegerField("Panjang (cm)")
-    lebar_cm = models.PositiveIntegerField("Lebar (cm)")
-    tinggi_cm = models.PositiveIntegerField("Tinggi (cm)")
-    kategori = models.CharField("Kategori", max_length=50)
-    is_bundling = models.BooleanField("Produk Bundling?", default=False)
+class RakArea(models.Model):
+    pk = models.CompositePrimaryKey("gudang", "nama_rak")
+    gudang = fk(Gudang, "Gudang", "rak_area", db_column="gudang")
+    nama_rak = teks("Nama Rak", 50)
+    area_gudang = opsional("Area Gudang", 50)
+    jenis_rak = opsional("Jenis Rak", 50)
+    catatan = models.TextField("Catatan", blank=True, default="")
 
     class Meta:
-        db_table = "produk"
-        ordering = ["id_produk"]
-        verbose_name = "Produk"
-        verbose_name_plural = "Produk"
-        constraints = [
-            models.UniqueConstraint(fields=["seller", "sku_kode"], name="uniq_sku_per_seller")
-        ]
-
-    def clean(self):
-        # ERD: a bundling Produk has no INVENTARIS or DETAIL_INBOUND rows; its stock
-        # comes from its KOMPONEN_BUNDLE components.
-        if not self._state.adding:
-            if self.is_bundling and (self.inventaris.exists() or self.detail_inbound.exists()):
-                raise ValidationError(
-                    "Produk ini masih punya Inventaris atau Detail Inbound, jadi tidak bisa dijadikan bundling.")
-            if not self.is_bundling and self.komponen.exists():
-                raise ValidationError(
-                    "Produk ini masih punya Komponen Bundle, jadi harus tetap bundling.")
+        db_table = "rak_area"
+        ordering = ["gudang", "nama_rak"]
+        verbose_name = verbose_name_plural = "Rak Area"
 
     def __str__(self):
-        return f"{self.sku_kode} - {self.nama_produk}"
+        return f"{self.nama_rak} @ {self.gudang_id}"
 
 
-def _tolak_bundling(produk):
-    if produk is not None and produk.is_bundling:
-        raise ValidationError({"produk": "Produk bundling tidak punya stok sendiri; pakai produk komponennya."})
+# ---------- Produk ----------
 
-
-class KomponenBundle(models.Model):
-    """One component of a bundling Produk: how many units go into 1 bundle."""
-    pk = models.CompositePrimaryKey("bundle", "komponen")
-    bundle = models.ForeignKey(
-        Produk, on_delete=models.CASCADE, db_column="id_bundle",
-        related_name="komponen", verbose_name="Produk Bundle",
-    )
-    komponen = models.ForeignKey(
-        Produk, on_delete=models.PROTECT, db_column="id_komponen",
-        related_name="dipakai_di_bundle", verbose_name="Produk Komponen",
-    )
-    qty = models.PositiveIntegerField("Qty per Bundle")
+class KategoriSekunder(models.Model):
+    secondary_category = teks("Kategori Sekunder", primary_key=True)
+    primary_category = teks("Kategori Primer")
 
     class Meta:
-        db_table = "komponen_bundle"
-        ordering = ["bundle", "komponen"]
-        verbose_name = "Komponen Bundle"
-        verbose_name_plural = "Komponen Bundle"
-        constraints = [
-            models.CheckConstraint(condition=models.Q(qty__gt=0), name="komponen_qty_positif")
-        ]
-
-    def clean(self):
-        errors = {}
-        bundle = self.bundle if self.bundle_id else None
-        komponen = self.komponen if self.komponen_id else None
-        if bundle and not bundle.is_bundling:
-            errors["bundle"] = "Produk bundle harus produk bundling."
-        if komponen and komponen.is_bundling:
-            errors["komponen"] = "Komponen tidak boleh produk bundling."
-        if bundle and komponen and bundle.seller_id != komponen.seller_id:  # GUESS: same seller
-            errors["komponen"] = "Komponen harus milik seller yang sama dengan bundle."
-        if errors:
-            raise ValidationError(errors)
+        db_table = "kategori_sekunder"
+        ordering = ["secondary_category"]
+        verbose_name = verbose_name_plural = "Kategori Sekunder"
 
     def __str__(self):
-        return f"{self.bundle_id} ← {self.komponen_id} x{self.qty}"
+        return self.secondary_category
 
 
-class Inventaris(models.Model):
-    id_inventaris = models.CharField("ID Inventaris", max_length=20, primary_key=True)
-    gudang = models.ForeignKey(
-        Gudang, on_delete=models.CASCADE, db_column="id_gudang",
-        related_name="inventaris", verbose_name="Gudang",
-    )
-    produk = models.ForeignKey(
-        Produk, on_delete=models.CASCADE, db_column="id_produk",
-        related_name="inventaris", verbose_name="Produk",
-    )
-    stok_fisik = models.PositiveIntegerField("Stok Fisik", default=0)
-    stok_booked = models.PositiveIntegerField("Stok Booked", default=0)
+class KategoriTersier(models.Model):
+    tertiary_category = teks("Kategori Tersier", primary_key=True)
+    secondary_category = fk(KategoriSekunder, "Kategori Sekunder", "tersier", db_column="secondary_category")
+
+    class Meta:
+        db_table = "kategori_tersier"
+        ordering = ["tertiary_category"]
+        verbose_name = verbose_name_plural = "Kategori Tersier"
+
+    def __str__(self):
+        return self.tertiary_category
+
+
+class InventoryList(models.Model):
+    SALES_STATUS = [(s, s) for s in ("Normal", "Laris", "Lambat", "Tidak Dijual")]  # GUESS
+    SKU_TYPE = [(s, s) for s in ("Tunggal", "Variasi")]  # GUESS
+
+    sku_name = teks("SKU", primary_key=True)
+    warehouse = fk(Gudang, "Gudang", "inventory", db_column="warehouse")
+    shelf = teks("Rak", 50)
+    rak = fk_rak("warehouse", "shelf", "inventory")
+    tertiary_category = fk(KategoriTersier, "Kategori Tersier", "inventory", db_column="tertiary_category")
+    image_url = models.URLField("URL Gambar", max_length=500, blank=True, default="")
+    title = teks("Judul", 200)
+    weight_g = ukuran("Berat (g)")
+    length_cm = ukuran("Panjang (cm)")
+    width_cm = ukuran("Lebar (cm)")
+    height_cm = ukuran("Tinggi (cm)")
+    on_hand = jumlah("On Hand", default=0)
+    order_allocated = jumlah("Order Allocated", default=0)
+    available_for_warehouse = models.GeneratedField(  # calculated by the database
+        expression=F("on_hand") - F("order_allocated") - F("promo_reserved"),
+        output_field=models.IntegerField(), db_persist=True, verbose_name="Available")
+    promo_reserved = jumlah("Promo Reserved", default=0)
+    on_the_way = jumlah("On The Way", default=0)
+    stock_alert = jumlah("Stock Alert", default=0)
+    forecasted_daily_sales = models.DecimalField(
+        "Perkiraan Penjualan Harian", max_digits=10, decimal_places=2, default=0)
+    # Calculated in save(): available stock / forecast. Empty without a forecast.
+    est_available_days = models.IntegerField("Perkiraan Hari Tersedia", null=True, blank=True, editable=False)
+    sales_status = teks("Status Penjualan", 20, choices=SALES_STATUS, default="Normal")
+    sku_type = teks("Tipe SKU", 20, choices=SKU_TYPE, default="Tunggal")
+    note = models.TextField("Catatan", blank=True, default="")
 
     @property
-    def stok_siap_jual(self):
-        # Derived, not stored (removed from the corrected ERD).
-        return self.stok_fisik - self.stok_booked
+    def tersedia(self):
+        """Same as available_for_warehouse, but also right before the row is saved."""
+        return self.on_hand - self.order_allocated - self.promo_reserved
 
     class Meta:
-        db_table = "inventaris"
-        ordering = ["id_inventaris"]
-        verbose_name = "Inventaris"
-        verbose_name_plural = "Inventaris"
-        constraints = [
-            models.UniqueConstraint(fields=["gudang", "produk"], name="uniq_produk_per_gudang")
-        ]
+        db_table = "inventory_list"
+        ordering = ["sku_name"]
+        verbose_name = verbose_name_plural = "Inventory List"
 
     def clean(self):
-        _tolak_bundling(self.produk if self.produk_id else None)
-        if self.stok_booked is not None and self.stok_fisik is not None \
-                and self.stok_booked > self.stok_fisik:
-            raise ValidationError("Stok booked tidak boleh melebihi stok fisik.")
-
-    def __str__(self):
-        return f"{self.produk} @ {self.gudang}"
-
-
-class Inbound(models.Model):
-    STATUS = [
-        ("Dikirim", "Dikirim"),
-        ("Diterima", "Diterima"),
-        ("QC Selesai", "QC Selesai"),
-        ("Dibatalkan", "Dibatalkan"),
-    ]  # GUESS
-
-    id_inbound = models.CharField("ID Inbound", max_length=20, primary_key=True)
-    seller = models.ForeignKey(
-        Seller, on_delete=models.CASCADE, db_column="id_seller",
-        related_name="inbound", verbose_name="Seller",
-    )
-    gudang = models.ForeignKey(
-        Gudang, on_delete=models.PROTECT, db_column="id_gudang",
-        related_name="inbound", verbose_name="Gudang",
-    )
-    tanggal_kirim = models.DateField("Tanggal Kirim")
-    tanggal_diterima = models.DateField("Tanggal Diterima", null=True, blank=True)
-    status_inbound = models.CharField("Status Inbound", max_length=20, choices=STATUS, default="Dikirim")
-
-    class Meta:
-        db_table = "inbound"
-        ordering = ["-tanggal_kirim", "id_inbound"]
-        verbose_name = "Inbound"
-        verbose_name_plural = "Inbound"
-
-    def clean(self):
-        if self.tanggal_diterima and self.tanggal_kirim and self.tanggal_diterima < self.tanggal_kirim:
-            raise ValidationError("Tanggal diterima tidak boleh sebelum tanggal kirim.")
-
-    def __str__(self):
-        return self.id_inbound
-
-
-class DetailInbound(models.Model):
-    id_detail_inbound = models.CharField("ID Detail Inbound", max_length=20, primary_key=True)
-    inbound = models.ForeignKey(
-        Inbound, on_delete=models.CASCADE, db_column="id_inbound",
-        related_name="detail", verbose_name="Inbound",
-    )
-    produk = models.ForeignKey(
-        Produk, on_delete=models.PROTECT, db_column="id_produk",
-        related_name="detail_inbound", verbose_name="Produk",
-    )
-    jumlah_dikirim = models.PositiveIntegerField("Jumlah Dikirim")
-    jumlah_lolos_qc = models.PositiveIntegerField("Jumlah Lolos QC", default=0)
-    jumlah_rusak = models.PositiveIntegerField("Jumlah Rusak", default=0)
-
-    class Meta:
-        db_table = "detail_inbound"
-        ordering = ["id_detail_inbound"]
-        verbose_name = "Detail Inbound"
-        verbose_name_plural = "Detail Inbound"
-        constraints = [
-            models.UniqueConstraint(fields=["inbound", "produk"], name="uniq_produk_per_inbound")
-        ]
-
-    def clean(self):
-        _tolak_bundling(self.produk if self.produk_id else None)
-        # GUESS: lolos QC + rusak must not exceed what was sent
-        if None not in (self.jumlah_dikirim, self.jumlah_lolos_qc, self.jumlah_rusak) \
-                and self.jumlah_lolos_qc + self.jumlah_rusak > self.jumlah_dikirim:
-            raise ValidationError("Lolos QC + rusak tidak boleh melebihi jumlah dikirim.")
-
-    def __str__(self):
-        return f"{self.inbound_id} / {self.produk_id}"
-
-
-class Pesanan(models.Model):
-    PACKING = [("Standar", "Standar"), ("Bubble Wrap", "Bubble Wrap"), ("Kardus Tebal", "Kardus Tebal")]  # GUESS
-    STATUS = [
-        ("Baru", "Baru"),
-        ("Diproses", "Diproses"),
-        ("Dikemas", "Dikemas"),
-        ("Dikirim", "Dikirim"),
-        ("Selesai", "Selesai"),
-        ("Dibatalkan", "Dibatalkan"),
-    ]  # GUESS
-
-    id_pesanan = models.CharField("ID Pesanan", max_length=20, primary_key=True)
-    toko = models.ForeignKey(
-        TokoIntegrasi, on_delete=models.PROTECT, db_column="id_toko",
-        related_name="pesanan", verbose_name="Toko",
-    )
-    gudang = models.ForeignKey(
-        Gudang, on_delete=models.PROTECT, db_column="id_gudang",
-        related_name="pesanan", verbose_name="Gudang",
-    )
-    no_invoice_marketplace = models.CharField("No. Invoice Marketplace", max_length=50)
-    nama_penerima = models.CharField("Nama Penerima", max_length=100)
-    alamat_penerima = models.TextField("Alamat Penerima")
-    tanggal_pesanan = models.DateField("Tanggal Pesanan")
-    opsi_packing = models.CharField("Opsi Packing", max_length=20, choices=PACKING, default="Standar")
-    status_pesanan = models.CharField("Status Pesanan", max_length=20, choices=STATUS, default="Baru")
-
-    class Meta:
-        db_table = "pesanan"
-        ordering = ["-tanggal_pesanan", "id_pesanan"]
-        verbose_name = "Pesanan"
-        verbose_name_plural = "Pesanan"
-        constraints = [
-            models.UniqueConstraint(fields=["toko", "no_invoice_marketplace"], name="uniq_invoice_per_toko")
-        ]
-
-    def total_barang(self):
-        return sum(d.jumlah * d.harga_satuan for d in self.detail.all())
-
-    def __str__(self):
-        return f"{self.id_pesanan} ({self.no_invoice_marketplace})"
-
-
-class DetailPesanan(models.Model):
-    id_detail_pesanan = models.CharField("ID Detail Pesanan", max_length=20, primary_key=True)
-    pesanan = models.ForeignKey(
-        Pesanan, on_delete=models.CASCADE, db_column="id_pesanan",
-        related_name="detail", verbose_name="Pesanan",
-    )
-    produk = models.ForeignKey(
-        Produk, on_delete=models.PROTECT, db_column="id_produk",
-        related_name="detail_pesanan", verbose_name="Produk",
-    )
-    jumlah = models.PositiveIntegerField("Jumlah")
-    harga_satuan = models.DecimalField("Harga Satuan", max_digits=14, decimal_places=2)
-
-    class Meta:
-        db_table = "detail_pesanan"
-        ordering = ["id_detail_pesanan"]
-        verbose_name = "Detail Pesanan"
-        verbose_name_plural = "Detail Pesanan"
-        constraints = [
-            models.UniqueConstraint(fields=["pesanan", "produk"], name="uniq_produk_per_pesanan")
-        ]
-
-    def __str__(self):
-        return f"{self.pesanan_id} / {self.produk_id} x{self.jumlah}"
-
-
-class Pengiriman(models.Model):
-    STATUS = [
-        ("Menunggu Pickup", "Menunggu Pickup"),
-        ("Diserahkan", "Diserahkan"),
-        ("Dalam Perjalanan", "Dalam Perjalanan"),
-        ("Terkirim", "Terkirim"),
-        ("Retur", "Retur"),
-    ]  # GUESS
-
-    id_pengiriman = models.CharField("ID Pengiriman", max_length=20, primary_key=True)
-    # ERD: PESANAN ||--o| PENGIRIMAN (1:0..1) -> OneToOneField = FK + UNIQUE
-    pesanan = models.OneToOneField(
-        Pesanan, on_delete=models.CASCADE, db_column="id_pesanan",
-        related_name="pengiriman", verbose_name="Pesanan",
-    )
-    nama_ekspedisi = models.CharField("Nama Ekspedisi", max_length=50)
-    layanan = models.CharField("Layanan", max_length=50)
-    no_resi = models.CharField("No. Resi", max_length=50, unique=True, null=True, blank=True)  # GUESS: empty until pickup
-    ongkir = models.DecimalField("Ongkir", max_digits=12, decimal_places=2)
-    status_pengiriman = models.CharField(
-        "Status Pengiriman", max_length=20, choices=STATUS, default="Menunggu Pickup"
-    )
-    waktu_handover = models.DateTimeField("Waktu Handover", null=True, blank=True)
-
-    class Meta:
-        db_table = "pengiriman"
-        ordering = ["id_pengiriman"]
-        verbose_name = "Pengiriman"
-        verbose_name_plural = "Pengiriman"
-
-    def __str__(self):
-        return f"{self.id_pengiriman} - {self.nama_ekspedisi} {self.no_resi or ''}"
-
-
-class MutasiTagihan(models.Model):
-    JENIS = [
-        ("Top Up Deposit", "Top Up Deposit"),
-        ("Biaya Fulfillment", "Biaya Fulfillment"),
-        ("Biaya Packing", "Biaya Packing"),
-        ("Ongkir", "Ongkir"),
-        ("Biaya Penyimpanan", "Biaya Penyimpanan"),
-    ]  # GUESS
-
-    id_mutasi = models.CharField("ID Mutasi", max_length=20, primary_key=True)
-    # Exactly one of seller / pesanan (see docs/adr/0001): a top-up or storage fee
-    # belongs to a Seller; an order fee belongs to a Pesanan (and through its Toko
-    # to the Seller).
-    seller = models.ForeignKey(
-        Seller, on_delete=models.CASCADE, null=True, blank=True, db_column="id_seller",
-        related_name="mutasi", verbose_name="Seller",
-    )
-    pesanan = models.ForeignKey(
-        Pesanan, on_delete=models.PROTECT, null=True, blank=True, db_column="id_pesanan",
-        related_name="mutasi", verbose_name="Pesanan",
-    )
-    jenis_mutasi = models.CharField("Jenis Mutasi", max_length=30, choices=JENIS)
-    # Signed: positive = money in (top up), negative = charge
-    nominal = models.DecimalField("Nominal", max_digits=14, decimal_places=2)
-    tanggal_transaksi = models.DateField("Tanggal Transaksi")
-
-    class Meta:
-        db_table = "mutasi_tagihan"
-        ordering = ["-tanggal_transaksi", "id_mutasi"]
-        verbose_name = "Mutasi Tagihan"
-        verbose_name_plural = "Mutasi Tagihan"
-        constraints = [
-            models.CheckConstraint(
-                condition=models.Q(seller__isnull=False, pesanan__isnull=True)
-                | models.Q(seller__isnull=True, pesanan__isnull=False),
-                name="mutasi_tepat_satu_pemilik",
-            )
-        ]
-
-    def clean(self):
-        if bool(self.seller_id) == bool(self.pesanan_id):
+        _cek_rak(self.warehouse_id, self.shelf, "shelf")
+        if None not in (self.on_hand, self.promo_reserved) and self.tersedia < 0:
             raise ValidationError(
-                "Isi tepat satu: Seller (untuk top up / biaya umum) atau Pesanan (untuk biaya pesanan).")
+                f"Order Allocated ({self.order_allocated}) + Promo Reserved tidak boleh melebihi On Hand.")
+        if self.forecasted_daily_sales is not None and self.forecasted_daily_sales < 0:
+            raise ValidationError({"forecasted_daily_sales": "Tidak boleh negatif."})
+
+    def save(self, *args, update_fields=None, **kw):
+        laju = Decimal(str(self.forecasted_daily_sales))
+        self.est_available_days = int(max(self.tersedia, 0) / laju) if laju > 0 else None
+        if update_fields is not None:
+            update_fields = {*update_fields, "est_available_days"}
+        super().save(*args, update_fields=update_fields, **kw)
 
     def __str__(self):
-        return f"{self.id_mutasi} {self.jenis_mutasi} {self.nominal}"
+        return f"{self.sku_name} - {self.title}"
+
+
+class RakSku(models.Model):
+    pk = models.CompositePrimaryKey("gudang", "nama_rak", "sku_gudang")
+    gudang = fk(Gudang, "Gudang", "rak_sku", CASCADE, db_column="gudang")
+    nama_rak = teks("Nama Rak", 50)
+    rak = fk_rak("gudang", "nama_rak", "rak_sku", CASCADE)
+    sku_gudang = fk(InventoryList, "SKU Gudang", "rak_sku", CASCADE, db_column="sku_gudang")
+
+    class Meta:
+        db_table = "rak_sku"
+        ordering = ["gudang", "nama_rak", "sku_gudang"]
+        verbose_name = verbose_name_plural = "Rak SKU"
+
+    def clean(self):
+        _cek_rak(self.gudang_id, self.nama_rak, "nama_rak")
+
+    def __str__(self):
+        return f"{self.sku_gudang_id} di {self.nama_rak} @ {self.gudang_id}"
+
+
+# ---------- Pembelian (inbound) ----------
+
+class Pemasok(models.Model):
+    pemasok = teks("Pemasok", primary_key=True)
+    kontak = opsional("Kontak")
+    nomor_telepon = opsional("Nomor Telepon", 30)
+
+    class Meta:
+        db_table = "pemasok"
+        ordering = ["pemasok"]
+        verbose_name = verbose_name_plural = "Pemasok"
+
+    def __str__(self):
+        return self.pemasok
+
+
+class InboundProduct(models.Model):
+    # The ERD has no link to INVENTORY_LIST: receiving matches the two by equal SKU code.
+    nomor_sku = teks("Nomor SKU", primary_key=True)
+    nama = teks("Nama", 200)
+    tautan_gambar = models.URLField("Tautan Gambar", max_length=500, blank=True, default="")
+    berat_g = ukuran("Berat (g)")
+    panjang_cm = ukuran("Panjang (cm)")
+    lebar_cm = ukuran("Lebar (cm)")
+    tinggi_cm = ukuran("Tinggi (cm)")
+
+    class Meta:
+        db_table = "inbound_product"
+        ordering = ["nomor_sku"]
+        verbose_name = verbose_name_plural = "Produk Pembelian"
+
+    def __str__(self):
+        return f"{self.nomor_sku} - {self.nama}"
+
+
+class InboundPembelian(models.Model):
+    STATUS = [(s, s) for s in ("Dipesan", "Dikirim", "Diterima Sebagian", "Selesai", "Dibatalkan")]  # GUESS
+
+    nomor_pembelian = teks("Nomor Pembelian", 50, primary_key=True)
+    gudang_tujuan = fk(Gudang, "Gudang Tujuan", "pembelian", db_column="gudang_tujuan")
+    pemasok = fk(Pemasok, "Pemasok", "pembelian", db_column="pemasok")
+    nomor_pesanan_1688 = opsional("Nomor Pesanan 1688", 50)
+    jumlah_barang = jumlah("Jumlah Barang", default=0)
+    ongkos_kirim = uang("Ongkos Kirim", default=0)
+    biaya_lainnya = uang("Biaya Lainnya", default=0)
+    metode_pembayaran = opsional("Metode Pembayaran", 50)
+    harga_total = uang("Harga Total", default=0)  # typed in: the ERD has no unit purchase price
+    pembuat = opsional("Pembuat")
+    petugas_pembelian = opsional("Petugas Pembelian")
+    metode_pengiriman = opsional("Metode Pengiriman", 50)
+    nomor_resi = opsional("Nomor Resi", 50)
+    perkiraan_waktu_tiba = waktu("Perkiraan Waktu Tiba")
+    waktu_konfirmasi = waktu("Waktu Konfirmasi")
+    waktu_dikirim = waktu("Waktu Dikirim")
+    waktu_diterima = waktu("Waktu Diterima")
+    waktu_dibuat = models.DateTimeField("Waktu Dibuat", default=timezone.now)
+    waktu_pemesanan_marketplace = waktu("Waktu Pemesanan Marketplace")
+    catatan = models.TextField("Catatan", blank=True, default="")
+    status = teks("Status", 20, choices=STATUS, default="Dipesan")
+
+    class Meta:
+        db_table = "inbound_pembelian"
+        ordering = ["-waktu_dibuat", "nomor_pembelian"]
+        verbose_name = verbose_name_plural = "Pembelian"
+
+    def __str__(self):
+        return self.nomor_pembelian
+
+
+class InboundDetailPembelian(models.Model):
+    pk = models.CompositePrimaryKey("nomor_pembelian", "nomor_sku")
+    nomor_pembelian = fk(InboundPembelian, "Nomor Pembelian", "detail", CASCADE, db_column="nomor_pembelian")
+    nomor_sku = fk(InboundProduct, "Nomor SKU", "detail", db_column="nomor_sku")
+    jumlah_pembelian = jumlah("Jumlah Pembelian")
+    biaya_dibagi_tunggal = uang("Biaya Dibagi (per unit)", default=0)
+    # GUESS: "penerimaan" counts every unit that arrived, "diterima" the units accepted into stock.
+    jumlah_diterima = jumlah("Jumlah Diterima (masuk stok)", default=0)
+    jumlah_penerimaan_pembelian = jumlah("Jumlah Penerimaan (tiba)", default=0)
+
+    class Meta:
+        db_table = "inbound_detail_pembelian"
+        ordering = ["nomor_pembelian", "nomor_sku"]
+        verbose_name = verbose_name_plural = "Detail Pembelian"
+        constraints = [
+            models.CheckConstraint(condition=Q(jumlah_pembelian__gt=0), name="pembelian_jumlah_positif",
+                                   violation_error_message="Jumlah pembelian harus lebih dari 0."),
+            models.CheckConstraint(
+                condition=Q(jumlah_diterima__lte=F("jumlah_penerimaan_pembelian"))
+                & Q(jumlah_penerimaan_pembelian__lte=F("jumlah_pembelian")),
+                name="pembelian_diterima_lte_tiba_lte_beli"),
+        ]
+
+    def __str__(self):
+        return f"{self.nomor_pembelian_id} / {self.nomor_sku_id}"
+
+
+# ---------- Penjualan (outbound) ----------
+
+class TokoMarketplace(models.Model):
+    MARKETPLACE = [(s, s) for s in ("Shopee", "Tokopedia", "TikTok Shop", "Lazada")]  # GUESS
+
+    nama_toko = teks("Nama Toko", primary_key=True)
+    marketplace = teks("Marketplace", 30, choices=MARKETPLACE)
+
+    class Meta:
+        db_table = "toko_marketplace"
+        ordering = ["nama_toko"]
+        verbose_name = verbose_name_plural = "Toko Marketplace"
+
+    def __str__(self):
+        return f"{self.nama_toko} ({self.marketplace})"
+
+
+class ProdukMarketplace(models.Model):
+    productid = teks("Product ID", 50, primary_key=True)
+    namaproduk = teks("Nama Produk", 200)
+    kategori = opsional("Kategori")
+
+    class Meta:
+        db_table = "produk_marketplace"
+        ordering = ["productid"]
+        verbose_name = verbose_name_plural = "Produk Marketplace"
+
+    def __str__(self):
+        return f"{self.productid} - {self.namaproduk}"
+
+
+class OutboundPesanan(models.Model):
+    STATUS = [(s, s) for s in ("Baru", "Diproses", "Dikemas", "Dikirim", "Selesai", "Dibatalkan")]  # GUESS
+
+    nomorpesanan = teks("Nomor Pesanan", 50, primary_key=True)
+    namatoko = fk(TokoMarketplace, "Toko", "pesanan", db_column="namatoko")
+    statuspesanan = teks("Status Pesanan", 20, choices=STATUS, default="Baru")
+    waktupesanan = models.DateTimeField("Waktu Pesanan", default=timezone.now)
+    namapembeli = teks("Nama Pembeli")
+    voucher = uang("Voucher", default=0)
+    totalpesanan = uang("Total Pesanan", default=0)  # typed in: the amount the marketplace reports
+    metode_pembayaran = opsional("Metode Pembayaran", 50)
+
+    class Meta:
+        db_table = "outbound_pesanan"
+        ordering = ["-waktupesanan", "nomorpesanan"]
+        verbose_name = verbose_name_plural = "Pesanan"
+
+    def __str__(self):
+        return self.nomorpesanan
+
+
+class OutboundDetailPesanan(models.Model):
+    pk = models.CompositePrimaryKey("nomorpesanan", "skugudang")
+    nomorpesanan = fk(OutboundPesanan, "Nomor Pesanan", "detail", CASCADE, db_column="nomorpesanan")
+    skugudang = fk(InventoryList, "SKU Gudang", "detail_pesanan", db_column="skugudang")
+    jumlah = jumlah("Jumlah")
+    hargasatuan = uang("Harga Satuan")
+    subtotal_produk = models.GeneratedField(  # calculated by the database
+        expression=F("jumlah") * F("hargasatuan"),
+        output_field=models.DecimalField(max_digits=14, decimal_places=2), db_persist=True,
+        verbose_name="Subtotal Produk")
+    productid = fk(ProdukMarketplace, "Produk Marketplace", "detail_pesanan", db_column="productid")
+
+    class Meta:
+        db_table = "outbound_detail_pesanan"
+        ordering = ["nomorpesanan", "skugudang"]
+        verbose_name = verbose_name_plural = "Detail Pesanan"
+        constraints = [
+            models.CheckConstraint(condition=Q(jumlah__gt=0), name="pesanan_jumlah_positif",
+                                   violation_error_message="Jumlah harus lebih dari 0."),
+        ]
+
+    def __str__(self):
+        return f"{self.nomorpesanan_id} / {self.skugudang_id}"
+
+
+# ---------- Riwayat stok ----------
+
+class RiwayatStokSku(models.Model):
+    nomor_sku = teks("Nomor SKU", primary_key=True)
+    nomorrak = teks("Nomor Rak", 50)
+    gudang = fk(Gudang, "Gudang", "riwayat_sku", db_column="gudang")
+    rak = fk_rak("gudang", "nomorrak", "riwayat_sku")
+    judul_sku = teks("Judul SKU", 200)
+
+    class Meta:
+        db_table = "riwayat_stok_sku"
+        ordering = ["nomor_sku"]
+        verbose_name = verbose_name_plural = "Riwayat Stok SKU"
+
+    def clean(self):
+        _cek_rak(self.gudang_id, self.nomorrak, "nomorrak")
+
+    def __str__(self):
+        return f"{self.nomor_sku} - {self.judul_sku}"
+
+
+class RiwayatStokMarketplace(models.Model):
+    nodaftar = teks("No. Daftar", 50, primary_key=True)
+    nama_toko_marketplace = fk(TokoMarketplace, "Toko", "riwayat", db_column="nama_toko_marketplace")
+    nopaket = opsional("No. Paket", 50)
+    akun = opsional("Akun", 150)
+    jenis = teks("Jenis", 30, default="Penjualan")
+
+    class Meta:
+        db_table = "riwayat_stok_marketplace"
+        ordering = ["-nodaftar"]
+        verbose_name = verbose_name_plural = "Riwayat Stok Marketplace"
+
+    def __str__(self):
+        return f"{self.nodaftar} {self.jenis}"
+
+
+class RiwayatStokDetail(models.Model):
+    pk = models.CompositePrimaryKey("nodaftar", "nomor_sku")
+    nodaftar = fk(RiwayatStokMarketplace, "No. Daftar", "detail", CASCADE, db_column="nodaftar")
+    nomor_sku = fk(RiwayatStokSku, "Nomor SKU", "detail", db_column="nomor_sku")
+    stok_awal = models.IntegerField("Stok Awal")
+    perubahan = models.IntegerField("Perubahan")
+    stokbaru = models.GeneratedField(  # calculated by the database
+        expression=F("stok_awal") + F("perubahan"), output_field=models.IntegerField(), db_persist=True,
+        verbose_name="Stok Baru")
+    waktu = models.DateTimeField("Waktu", default=timezone.now)
+
+    class Meta:
+        db_table = "riwayat_stok_detail"
+        ordering = ["-waktu", "nodaftar", "nomor_sku"]
+        verbose_name = verbose_name_plural = "Riwayat Stok Detail"
+
+    def __str__(self):
+        return f"{self.nodaftar_id} / {self.nomor_sku_id}"

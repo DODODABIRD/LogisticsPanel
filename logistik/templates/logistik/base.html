@@ -58,8 +58,10 @@
   {% if user.is_authenticated %}
   <a href="{% url 'dashboard' %}" class="{% if not slug %}active{% endif %}">Dashboard</a>
   <a href="{% url 'proses-pesanan' %}" class="{% if slug == 'proses-pesanan' %}active{% endif %}">Proses Pesanan</a>
-  <div class="group">Tabel</div>
-  {% for s, label in menu %}<a href="{% url 'list' s %}" class="{% if s == slug %}active{% endif %}">{{ label }}</a>{% endfor %}
+  <a href="{% url 'proses-pembelian' %}" class="{% if slug == 'proses-pembelian' %}active{% endif %}">Proses Pembelian</a>
+  {% for grup, tabel in menu %}<div class="group">{{ grup }}</div>
+  {% for s, label in tabel %}<a href="{% url 'list' s %}" class="{% if s == slug %}active{% endif %}">{{ label }}</a>{% endfor %}
+  {% endfor %}
   <div class="account">
     <div class="muted">Masuk sebagai</div>
     <div class="who">{{ user.get_username }}</div>

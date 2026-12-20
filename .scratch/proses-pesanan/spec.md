@@ -1,44 +1,41 @@
-# Spec: Proses Pesanan
+# Spec: Proses Pesanan and Proses Pembelian
 
-Status: ready-for-human (the code is done; the fees need confirming and the go-live steps need running)
+Status: ready-for-human (the code is done; the GUESS items need confirming)
 
-Staff take a **Pesanan** from Baru to Selesai with buttons, and stock, **Pengiriman** and **Mutasi Tagihan** are updated along the way. The ERD may still change, so these rules don't depend on table names. Check any new ERD against them.
+Staff move a **Pesanan** and a **Pembelian** through their statuses with buttons, and stock follows. Rewritten 2026-12-20 for the 17-table ERD ([ADR 0002](../../docs/adr/0002-erd-17-tabel-stok-sendiri.md)).
 
-## Rules
+## Pesanan
 
 | Action | Status | Effect |
 |---|---|---|
-| Proses | Baru → Diproses | Adds to **Stok Booked**. Refused if **Stok Siap Jual** is too low or the order has no goods. |
-| Kemas | Diproses → Dikemas | Records courier, service and ongkir, and charges fulfillment, packing and ongkir. |
-| Kirim | Dikemas → Dikirim | Records the resi and handover time. Takes the goods out of **Stok Fisik** and **Stok Booked**. |
-| Selesaikan | Dikirim → Selesai | The **Pengiriman** becomes Terkirim. |
-| Batalkan | Baru or Diproses → Dibatalkan | Releases any booked stock. |
+| Proses | Baru → Diproses | Adds to **Order Allocated**. Refused if **Available** is too low or the order has no goods. |
+| Kemas | Diproses → Dikemas | Status only. |
+| Kirim | Dikemas → Dikirim | Asks for the package number. Takes the goods out of **On Hand** and **Order Allocated**, and writes stock history. |
+| Selesaikan | Dikirim → Selesai | Status only. |
+| Batalkan | Baru, Diproses or Dikemas → Dibatalkan | Releases allocated stock. |
 
-- A bundle uses the stock of its **Komponen Bundle**.
-- Only Diproses and Dikemas orders hold **Stok Booked**. Baru orders don't.
-- Each action happens completely or not at all, and can't run twice on the same order.
-- In the panel, an order's status only changes through these actions. Its details can be edited only while it is Baru, and it can be deleted only while Baru or Dibatalkan. The superuser can still bypass this in Django admin.
+## Pembelian
 
-## What a new ERD must still be able to store
+| Action | Status | Effect |
+|---|---|---|
+| Tandai Dikirim | Dipesan → Dikirim | Adds to **On The Way**. Optionally records the resi. |
+| Terima | Dikirim or Diterima Sebagian → Diterima Sebagian or Selesai | Per product: how many arrived and how many are fit for stock. Adds the fit ones to **On Hand**, takes the arrived ones out of **On The Way**. Writes no stock history (see the ADR). |
+| Batalkan | Dipesan or Dikirim → Dibatalkan | Takes the goods out of **On The Way**. |
 
-- The order's status, its **Gudang**, and its goods with quantities.
-- Physical and booked stock per **Produk** per **Gudang**.
-- Which **Produk** make up a bundle, and how many of each.
-- One courier, service, unique resi, ongkir and handover time per order.
-- Fees linked to an order.
+Tandai Dikirim and Terima are refused when a SKU isn't in the **Inventory List** or is stored in a different **Gudang** than Gudang Tujuan.
+
+## Both
+
+- Each action happens completely or not at all, and can't run twice on the same document.
+- In the panel, the status, Order Allocated, On The Way and received quantities only change through these actions. Details can be edited only in the first status, and deleted only in the first status or Dibatalkan. The superuser can still bypass this in Django admin.
+- `python manage.py hitung_ulang_allocated` checks Order Allocated against the orders; `--simpan` corrects it.
 
 ## To confirm
 
-- [ ] Fees: fulfillment Rp 3.500; packing Rp 2.000 (Standar) or Rp 5.000 (other). Taken from the seed data.
-- [ ] A packed order can't be cancelled, because its fees are already charged.
-
-## Going live
-
-The live database was seeded under the old rule, where Baru orders were booked too, and it must not be re-seeded. With the laptop's `.env` pointing at Supabase:
-
-1. Run `python manage.py hitung_ulang_booked` and review the differences.
-2. Run it again with `--simpan` just before pushing the code.
+- [ ] The status names of both flows.
+- [ ] Jumlah Penerimaan Pembelian = units that arrived; Jumlah Diterima = units accepted into stock.
+- [ ] A purchase can't be cancelled once something has arrived. If the rest never comes, it stays Diterima Sebagian.
 
 ## Out of scope
 
-Bulk processing, label printing, marketplace API sync, returns, receiving an **Inbound**, stock history.
+Returns, courier data, bundles, bulk processing, label printing, marketplace API sync.

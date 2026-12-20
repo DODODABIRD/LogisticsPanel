@@ -1,81 +1,95 @@
 # Panel Logistik
 
-An internal panel for a fulfillment (3PL) operator's staff: Sellers store their goods in the operator's Gudang, and the operator packs and ships the Pesanan that come in from the Sellers' marketplace shops. Canonical terms are the Indonesian ones used in the ERD and the UI.
+An internal panel for the staff of a business that runs its own stock: it buys goods from suppliers (Pemasok), stores them on shelves in its Gudang, and sells them through its own marketplace shops. Canonical terms are the ones used in the ERD and the UI.
 
 ## Language
 
-### Parties and places
-
-**Seller**:
-A business that pays the operator to store and ship its goods. The operator's customer.
-_Avoid_: Client, merchant, customer, account
-
-**Toko Integrasi**:
-One marketplace shop (e.g. on Shopee or Tokopedia) belonging to a **Seller**, from which **Pesanan** arrive.
-_Avoid_: Store, shop, channel
+### Places
 
 **Gudang**:
-A warehouse run by the operator, where **Seller** goods are held as **Inventaris**.
-_Avoid_: Warehouse, depot, hub
+A warehouse run by the business.
+_Avoid_: Warehouse (except as the ERD column name), depot, hub
 
-**Penerima**:
-The marketplace buyer a **Pesanan** is delivered to. Not a party the operator has a relationship with.
-_Avoid_: Customer, buyer, end user
+**Rak Area**:
+One shelf in one **Gudang**, identified by the Gudang plus the shelf name. The same shelf name may exist in two Gudang.
+_Avoid_: Bin, slot, location
+
+**Rak SKU**:
+The fact that an **Inventory List** SKU can be found on a **Rak Area**. A SKU has one main shelf on its Inventory List row and may have more Rak SKU rows.
+_Avoid_: Placement, slotting
 
 ### Goods and stock
 
-**Produk**:
-One item a **Seller** sells, identified by its SKU within that **Seller**. A bundling Produk is sold as a set of other Produk (its **Komponen Bundle**) and has no **Inventaris** or **Detail Inbound** of its own.
-_Avoid_: Item, SKU, article
+**Inventory List**:
+The stock of one SKU: what it is, where it lies and how many there are. A SKU lives in exactly one **Gudang**.
+_Avoid_: Inventaris, Produk (the old model's words), item
 
-**Komponen Bundle**:
-One non-bundling **Produk** inside a bundling **Produk**, with how many units go into one bundle. Selling a bundle books stock on its components.
-_Avoid_: Bundle item, kit part, BOM line
+**On Hand**:
+How many units are physically in the **Gudang**.
+_Avoid_: Stok fisik
 
-**Inventaris**:
-The stock of one **Produk** in one **Gudang**.
-_Avoid_: Stock record, inventory item
+**Order Allocated**:
+The part of **On Hand** promised to **Pesanan** that are Diproses or Dikemas.
+_Avoid_: Stok booked, held
 
-**Stok Fisik**:
-How many units of a **Produk** are physically in a **Gudang**.
-_Avoid_: On hand, quantity
+**Promo Reserved**:
+The part of **On Hand** staff set aside for a promotion. Orders can't use it.
 
-**Stok Booked**:
-The part of **Stok Fisik** already promised to open **Pesanan**.
-_Avoid_: Reserved, allocated, held
+**Available**:
+**On Hand** minus **Order Allocated** minus **Promo Reserved**: what can still be promised to new **Pesanan**. Calculated by the database.
+_Avoid_: Stok siap jual, free stock
 
-**Stok Siap Jual**:
-**Stok Fisik** minus **Stok Booked**: what can still be promised to new **Pesanan**.
-_Avoid_: Available stock, free stock
+**On The Way**:
+Units in **Pembelian** that the **Pemasok** has shipped and that haven't arrived yet.
 
-**Inbound**:
-One shipment of goods from a **Seller** into a **Gudang**, which is received and quality-checked before it becomes **Stok Fisik**.
-_Avoid_: Receiving, delivery, restock, ASN
+**Kategori Sekunder / Kategori Tersier**:
+The category tree. Primary is a label on a Kategori Sekunder; each SKU has one Kategori Tersier.
 
-**Detail Inbound**:
-One **Produk** line of an **Inbound**: how many units were sent, passed QC, or arrived damaged.
-_Avoid_: Inbound item, inbound line
+### Buying
 
-### Orders and shipping
+**Pemasok**:
+A supplier the business buys from, often through 1688.
+_Avoid_: Seller, vendor
+
+**Pembelian**:
+One purchase from a **Pemasok** for one **Gudang**.
+_Avoid_: Inbound (except in table names), PO, restock
+
+**Produk Pembelian**:
+A product as it is bought. It belongs to the **Inventory List** row with the same SKU code; nothing else links them.
+_Avoid_: Inbound item
+
+**Detail Pembelian**:
+One **Produk Pembelian** line of a **Pembelian**: units bought, units that arrived (Jumlah Penerimaan) and units accepted into stock (Jumlah Diterima). The difference between the last two is damaged goods.
+
+### Selling
+
+**Toko Marketplace**:
+One of the business's own shops on a marketplace such as Shopee or Tokopedia.
+_Avoid_: Store, channel, Toko Integrasi
+
+**Produk Marketplace**:
+A product listing on a marketplace, identified by its Product ID.
+_Avoid_: Listing
 
 **Pesanan**:
-A marketplace order received through a **Toko Integrasi**, fulfilled from a single **Gudang**.
-_Avoid_: Order, transaction, sale
+One order from a **Toko Marketplace**.
+_Avoid_: Outbound (except in table names), transaction, sale
 
 **Detail Pesanan**:
-One **Produk** line of a **Pesanan**, with quantity and the unit price the **Penerima** paid.
-_Avoid_: Order item, order line
+One SKU line of a **Pesanan**: which **Inventory List** SKU leaves the Gudang and which **Produk Marketplace** was sold.
 
-**Pengiriman**:
-The courier handover of one **Pesanan**: courier, service, tracking number (resi) and shipping cost. A **Pesanan** has at most one.
-_Avoid_: Shipment, delivery, dispatch
+**Pembeli**:
+The person who placed a **Pesanan**.
+_Avoid_: Penerima, customer
 
-### Money
+### Stock history
 
-**Mutasi Tagihan**:
-One entry in a **Seller**'s billing ledger: a deposit top-up (money in) or a fee charged by the operator (money out). It belongs to exactly one of a **Seller** (top-ups, storage fees) or a **Pesanan** (order fees, which reach the Seller through the Pesanan's **Toko Integrasi**).
-_Avoid_: Transaction, invoice, charge, payment
+**Riwayat Stok Marketplace**:
+One event that changed stock through a **Toko Marketplace**, with its package number and the account that did it.
 
-**Saldo Deposit**:
-A **Seller**'s current balance: the sum of its own **Mutasi Tagihan** plus those of its **Pesanan**.
-_Avoid_: Balance, wallet, credit
+**Riwayat Stok Detail**:
+One SKU line of that event: stock before, change, stock after.
+
+**Riwayat Stok SKU**:
+A SKU as the stock history knows it, with its shelf and title at the last change.

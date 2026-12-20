@@ -5,24 +5,49 @@ pages all follow. No other file needs to change.
 """
 from . import models as m
 
-# slug in URL -> (model, columns shown on the list page)
-# A column can also be a computed @property (saldo_deposit, stok_siap_jual); add
-# its label to COMPUTED_LABELS.
-TABLES = {
-    "seller": (m.Seller, ["id_seller", "nama_bisnis", "email", "no_hp", "saldo_deposit"]),
-    "toko": (m.TokoIntegrasi, ["id_toko", "seller", "platform", "nama_toko", "status_koneksi"]),
-    "gudang": (m.Gudang, ["id_gudang", "nama_gudang", "kota", "kapasitas_rak"]),
-    "produk": (m.Produk, ["id_produk", "seller", "sku_kode", "nama_produk", "kategori", "berat_gram", "is_bundling"]),
-    "komponen-bundle": (m.KomponenBundle, ["bundle", "komponen", "qty"]),
-    "inventaris": (m.Inventaris, ["id_inventaris", "gudang", "produk", "stok_fisik", "stok_booked", "stok_siap_jual"]),
-    "inbound": (m.Inbound, ["id_inbound", "seller", "gudang", "tanggal_kirim", "tanggal_diterima", "status_inbound"]),
-    "detail-inbound": (m.DetailInbound, ["id_detail_inbound", "inbound", "produk", "jumlah_dikirim", "jumlah_lolos_qc", "jumlah_rusak"]),
-    "pesanan": (m.Pesanan, ["id_pesanan", "toko", "gudang", "no_invoice_marketplace", "nama_penerima", "tanggal_pesanan", "status_pesanan"]),
-    "detail-pesanan": (m.DetailPesanan, ["id_detail_pesanan", "pesanan", "produk", "jumlah", "harga_satuan"]),
-    "pengiriman": (m.Pengiriman, ["id_pengiriman", "pesanan", "nama_ekspedisi", "layanan", "no_resi", "ongkir", "status_pengiriman"]),
-    "mutasi": (m.MutasiTagihan, ["id_mutasi", "seller", "pesanan", "jenis_mutasi", "nominal", "tanggal_transaksi"]),
+# menu group -> {slug in URL: (model, columns shown on the list page)}
+GRUP = {
+    "Gudang": {
+        "gudang": (m.Gudang, ["nama_gudang", "alamat"]),
+        "rak-area": (m.RakArea, ["nama_rak", "gudang", "area_gudang", "jenis_rak", "catatan"]),
+        "rak-sku": (m.RakSku, ["sku_gudang", "nama_rak", "gudang"]),
+    },
+    "Produk": {
+        "inventory": (m.InventoryList, ["sku_name", "title", "warehouse", "shelf", "on_hand", "order_allocated",
+                                        "promo_reserved", "available_for_warehouse", "on_the_way",
+                                        "est_available_days", "sales_status"]),
+        "kategori-sekunder": (m.KategoriSekunder, ["secondary_category", "primary_category"]),
+        "kategori-tersier": (m.KategoriTersier, ["tertiary_category", "secondary_category"]),
+    },
+    "Pembelian": {
+        "pemasok": (m.Pemasok, ["pemasok", "kontak", "nomor_telepon"]),
+        "pembelian": (m.InboundPembelian, ["nomor_pembelian", "pemasok", "gudang_tujuan", "jumlah_barang",
+                                           "harga_total", "waktu_dibuat", "status"]),
+        "detail-pembelian": (m.InboundDetailPembelian, ["nomor_pembelian", "nomor_sku", "jumlah_pembelian",
+                                                        "jumlah_penerimaan_pembelian", "jumlah_diterima",
+                                                        "biaya_dibagi_tunggal"]),
+        "produk-pembelian": (m.InboundProduct, ["nomor_sku", "nama", "berat_g"]),
+    },
+    "Penjualan": {
+        "toko": (m.TokoMarketplace, ["nama_toko", "marketplace"]),
+        "produk-marketplace": (m.ProdukMarketplace, ["productid", "namaproduk", "kategori"]),
+        "pesanan": (m.OutboundPesanan, ["nomorpesanan", "namatoko", "namapembeli", "waktupesanan", "totalpesanan",
+                                        "statuspesanan"]),
+        "detail-pesanan": (m.OutboundDetailPesanan, ["nomorpesanan", "skugudang", "productid", "jumlah",
+                                                     "hargasatuan", "subtotal_produk"]),
+    },
+    "Riwayat": {
+        "riwayat-sku": (m.RiwayatStokSku, ["nomor_sku", "judul_sku", "gudang", "nomorrak"]),
+        "riwayat-marketplace": (m.RiwayatStokMarketplace, ["nodaftar", "nama_toko_marketplace", "nopaket", "akun",
+                                                           "jenis"]),
+        "riwayat-detail": (m.RiwayatStokDetail, ["nodaftar", "nomor_sku", "stok_awal", "perubahan", "stokbaru",
+                                                 "waktu"]),
+    },
 }
 
+TABLES = {slug: isi for tabel in GRUP.values() for slug, isi in tabel.items()}
 SLUG_BY_MODEL = {model: slug for slug, (model, _) in TABLES.items()}
 
-COMPUTED_LABELS = {"saldo_deposit": "Saldo Deposit (dihitung)", "stok_siap_jual": "Stok Siap Jual (dihitung)"}
+# Decimal columns shown as Rupiah; other decimals are weights, sizes and rates.
+KOLOM_RUPIAH = {"ongkos_kirim", "biaya_lainnya", "harga_total", "biaya_dibagi_tunggal", "voucher", "totalpesanan",
+                "hargasatuan", "subtotal_produk"}

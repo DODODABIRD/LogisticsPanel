@@ -4,9 +4,13 @@ from . import views
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
-    # Must come before the "<slug>/" routes, which would treat it as a table name.
-    path("proses-pesanan/", views.proses_list_view, name="proses-pesanan"),
-    path("proses-pesanan/<str:pk>/<slug:aksi>/", views.proses_aksi_view, name="proses-aksi"),
+    # Must come before the "<slug>/" routes, which would treat them as table names.
+    path("proses-pesanan/", views.proses_list_view, {"alur": "proses-pesanan"}, name="proses-pesanan"),
+    path("proses-pesanan/<str:pk>/<slug:aksi>/", views.proses_aksi_view, {"alur": "proses-pesanan"},
+         name="proses-pesanan-aksi"),
+    path("proses-pembelian/", views.proses_list_view, {"alur": "proses-pembelian"}, name="proses-pembelian"),
+    path("proses-pembelian/<str:pk>/<slug:aksi>/", views.proses_aksi_view, {"alur": "proses-pembelian"},
+         name="proses-pembelian-aksi"),
     path("<slug:slug>/", views.list_view, name="list"),
     path("<slug:slug>/tambah/", views.create_view, name="create"),
     path("<slug:slug>/<str:pk>/", views.detail_view, name="detail"),
