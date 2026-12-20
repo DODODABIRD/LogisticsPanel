@@ -18,7 +18,7 @@ from django.utils import timezone
 from . import models as m
 
 # Only these orders hold Order Allocated: Baru has not booked yet, Dikirim has left.
-STATUS_BOOKED = ("Diproses", "Dikemas")
+STATUS_BOOKED = ("Diproses", "Menunggu Pickup")
 
 
 class AksiDitolak(Exception):
@@ -61,11 +61,11 @@ PESANAN = Alur(
     ("nomorpesanan", "namapembeli", "namatoko__nama_toko"), ["Nomor Pesanan", "Toko", "Pembeli", "Waktu"],
     {a.kode: a for a in [
         Aksi("proses", "Proses", ("Baru",), "Diproses", "Stok untuk pesanan ini akan dialokasikan."),
-        Aksi("kemas", "Kemas", ("Diproses",), "Dikemas", "Barang sudah diambil dari rak dan dikemas."),
-        Aksi("kirim", "Kirim", ("Dikemas",), "Dikirim",
+        Aksi("kemas", "Kemas", ("Diproses",), "Menunggu Pickup", "Barang sudah diambil dari rak dan dikemas."),
+        Aksi("kirim", "Kirim", ("Menunggu Pickup",), "Sudah Dikirim",
              "Barang keluar dari gudang: On Hand dikurangi dan riwayat stok dicatat."),
-        Aksi("selesai", "Selesaikan", ("Dikirim",), "Selesai", "Pesanan sudah diterima oleh pembeli."),
-        Aksi("batalkan", "Batalkan", ("Baru", "Diproses", "Dikemas"), "Dibatalkan",
+        Aksi("selesai", "Selesaikan", ("Sudah Dikirim",), "Selesai", "Pesanan sudah diterima oleh pembeli."),
+        Aksi("batalkan", "Batalkan", ("Baru", "Diproses", "Menunggu Pickup"), "Dibatalkan",
              "Pesanan dibatalkan dan stok yang sudah dialokasikan dilepas.", bahaya=True),
     ]})
 
@@ -309,7 +309,7 @@ def tandai_dikirim(pembelian, akun, *, nomor_resi=""):
 def terima(pembelian, akun, *, jumlah):
     """jumlah = {sku: (units that arrived now, units of those accepted into stock)}.
 
-    No stock history is written: in the ERD every history entry belongs to a marketplace shop.
+    No stock history is written yet (ADR 0002).
     """
     detail, stok = _stok_pembelian(pembelian)
     if not any(tiba for tiba, _ in jumlah.values()):

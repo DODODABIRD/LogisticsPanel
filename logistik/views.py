@@ -64,10 +64,10 @@ def _cell(obj, name):
     """Return (text, link) for one column of one row, or (url, None, True) for an image."""
     field = obj._meta.get_field(name)
     value = getattr(obj, name)
-    if field.is_relation:
-        return (str(value), ("detail", SLUG_BY_MODEL[type(value)], _pk_url(value)))
     if value in (None, ""):
         return ("-", None)
+    if field.is_relation:
+        return (str(value), ("detail", SLUG_BY_MODEL[type(value)], _pk_url(value)))
     if isinstance(field, models.URLField):  # every URL column holds an image link
         return (value, None, True)
     if name in KOLOM_RUPIAH:

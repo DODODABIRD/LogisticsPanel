@@ -220,13 +220,15 @@ class CrudPagesTest(TestCase):
         self.assertEqual(d.subtotal_produk, d.jumlah * d.hargasatuan)
 
     def test_rupiah_only_for_money(self):
-        inv = m.InventoryList.objects.get(pk="CBL-C-1M")  # 60 g
+        inv = m.InventoryList.objects.get(pk="5RHR1TSV")  # 60 g
         r = self.client.get(reverse("detail", args=["inventory", inv.pk]))
         self.assertContains(r, "<dt>Berat (g)</dt><dd>60\n")
         self.assertContains(self.client.get(reverse("list", args=["detail-pesanan"])), "Rp ")
 
     def test_image_preview(self):
         link = "https://cdn.example.com/kabel.jpg"
+        m.InventoryList.objects.update(image_url="")
+        m.InboundProduct.objects.update(tautan_gambar="")
         for slug, kolom in (("inventory", "image_url"), ("produk-pembelian", "tautan_gambar")):
             model = TABLES[slug][0]
             obj = model.objects.first()
@@ -240,7 +242,7 @@ class CrudPagesTest(TestCase):
                     self.assertContains(self.client.get(url), f'<img class="thumb" src="{link}"', count=1)
 
     def test_search_finds_parent_key(self):
-        r = self.client.get(reverse("list", args=["rak-sku"]), {"q": "CBL-C"})
+        r = self.client.get(reverse("list", args=["rak-sku"]), {"q": "7RHX"})
         self.assertContains(r, "1 data")
 
     def test_pages_show_who_is_logged_in(self):
@@ -298,9 +300,9 @@ class ProsesPesananTest(AlurTest):
         self.lakukan("proses")
         self.assertEqual((self.status(), self.stok()), ("Diproses", (10, 3)))
         self.lakukan("kemas")
-        self.assertEqual((self.status(), self.stok()), ("Dikemas", (10, 3)))
+        self.assertEqual((self.status(), self.stok()), ("Menunggu Pickup", (10, 3)))
         self.lakukan("kirim", no_paket="PKT-UJI")
-        self.assertEqual((self.status(), self.stok(), self.stok("B")), ("Dikirim", (7, 0), (9, 0)))
+        self.assertEqual((self.status(), self.stok(), self.stok("B")), ("Sudah Dikirim", (7, 0), (9, 0)))
         riwayat = m.RiwayatStokMarketplace.objects.get(nopaket="PKT-UJI")
         self.assertEqual((riwayat.nama_toko_marketplace_id, riwayat.akun), (p.namatoko_id, STAFF["username"]))
         self.assertEqual(
@@ -343,7 +345,7 @@ class ProsesPesananTest(AlurTest):
         self.lakukan("kemas")
         self.lakukan("kirim", no_paket="X")
         self.lakukan("batalkan")
-        self.assertEqual((self.status(), self.stok()), ("Dikirim", (7, 0)))
+        self.assertEqual((self.status(), self.stok()), ("Sudah Dikirim", (7, 0)))
 
     def test_failed_shipping_leaves_no_history(self):
         self.pesanan(A=3)
@@ -351,7 +353,7 @@ class ProsesPesananTest(AlurTest):
         self.lakukan("kemas")
         m.InventoryList.objects.filter(pk="UJI-A").update(order_allocated=0)
         self.assertContains(self.lakukan("kirim", no_paket="PKT-UJI"), "tidak cocok")
-        self.assertEqual((self.status(), self.stok()), ("Dikemas", (10, 0)))
+        self.assertEqual((self.status(), self.stok()), ("Menunggu Pickup", (10, 0)))
         self.assertFalse(m.RiwayatStokMarketplace.objects.filter(nopaket="PKT-UJI").exists())
 
     def test_opening_an_action_page_changes_nothing(self):
@@ -405,7 +407,8 @@ class ProsesPesananTest(AlurTest):
         return out.getvalue()
 
     def test_recalculate_allocated(self):
-        self.assertIn("Tidak ada selisih", self.hitung_ulang())  # the seed follows the same rule
+        self.hitung_ulang("--simpan")  # the team's data doesn't follow the rule everywhere
+        self.assertIn("Tidak ada selisih", self.hitung_ulang())
         self.pesanan(A=3)
         self.lakukan("proses")
         inv = m.InventoryList.objects.filter(pk="UJI-A")
@@ -543,20 +546,21 @@ class SaranPembelianTest(AlurTest):
 
 
 class KartuStokTest(AlurTest):
-    def catat(self, nodaftar, awal, perubahan):
+    def catat(self, nodaftar, awal, perubahan, hari_lalu):
         s, _ = m.RiwayatStokSku.objects.get_or_create(
             nomor_sku="UJI-A", defaults={"gudang": self.gudang, "nomorrak": "U-1", "judul_sku": "x"})
         h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar,
                                                     nama_toko_marketplace=m.TokoMarketplace.objects.first())
-        m.RiwayatStokDetail.objects.create(nodaftar=h, nomor_sku=s, stok_awal=awal, perubahan=perubahan)
+        m.RiwayatStokDetail.objects.create(nodaftar=h, nomor_sku=s, stok_awal=awal, perubahan=perubahan,
+                                           waktu=timezone.now() - timedelta(days=hari_lalu))
 
     def test_gap_between_lines_and_after_the_last(self):
-        self.catat("X-9998", 20, -5)
-        self.catat("X-9999", 15, -5)
-        self.catat("X-10000", 17, -3)  # 10 -> 17; also checks that 10000 comes after 9999
+        self.catat("Z", 20, -5, 3)  # time decides the order, not No. Daftar
+        self.catat("M", 15, -5, 2)
+        self.catat("A", 17, -3, 1)  # 10 -> 17
         self.assertEqual(list(m.KartuStok.objects.filter(nomor_sku="UJI-A").order_by("urutan")
                               .values_list("nodaftar", "stok_sebelumnya", "selisih")),
-                         [("X-10000", 10, 7), ("X-9999", 15, 0), ("X-9998", None, 0)])
+                         [("A", 10, 7), ("M", 15, 0), ("Z", None, 0)])
         kartu, _ = services.kartu_stok("UJI-A")
         self.assertEqual((kartu.entri, kartu.celah, kartu.belum_tercatat), (3, 1, -4))  # 14 -> On Hand 10
         r = self.client.get(reverse("kartu-stok-sku", args=["UJI-A"]))
@@ -568,13 +572,49 @@ class KartuStokTest(AlurTest):
         self.assertEqual((kartu.entri, kartu.celah, kartu.belum_tercatat, len(baris)), (0, 0, 0, 0))
         self.assertEqual(self.client.get(reverse("kartu-stok-sku", args=["TIDAK-ADA"])).status_code, 404)
 
-    def test_seed_has_no_gaps(self):
-        self.assertFalse(m.KartuStok.objects.exclude(selisih=0).exists())
+    def test_purchase_without_shop(self):
+        r = self.client.get(reverse("kartu-stok-sku", args=["HalluxKain"]))
+        self.assertContains(r, "POKDN0027978")
+        self.assertNotContains(r, "None")
 
     def test_list_search(self):
         r = self.client.get(reverse("kartu-stok"), {"q": "uji-a"})
         self.assertContains(r, "UJI-A")
         self.assertNotContains(r, "UJI-B")
+
+
+class SeedTest(TestCase):
+    """The tables hold what insertgroup4.sql says."""
+
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed", stdout=StringIO())
+
+    def test_row_counts(self):
+        self.assertEqual([model.objects.count() for model in (
+            m.Gudang, m.RakArea, m.KategoriSekunder, m.KategoriTersier, m.InventoryList, m.RakSku, m.TokoMarketplace,
+            m.Pemasok, m.InboundProduct, m.InboundPembelian, m.InboundDetailPembelian, m.ProdukMarketplace,
+            m.OutboundPesanan, m.OutboundDetailPesanan, m.RiwayatStokSku, m.RiwayatStokMarketplace,
+            m.RiwayatStokDetail)], [5, 7, 5, 8, 11, 11, 5, 5, 6, 5, 6, 7, 5, 8, 9, 9, 13])
+
+    def test_values_are_kept_as_written(self):
+        i = m.InventoryList.objects.get(pk="maskDuckbillHitam")
+        self.assertEqual((i.on_hand, i.order_allocated, i.available_for_warehouse, i.est_available_days,
+                          i.sales_status, i.note), (810, 1, 809, 711, "Active", ""))
+        self.assertIsNone(m.InventoryList.objects.get(pk="HalluxKain").est_available_days)
+        d = m.InboundDetailPembelian.objects.get(nomor_pembelian="POKDN0027992", nomor_sku="maskDuckbill")
+        self.assertEqual((d.jumlah_pembelian, d.jumlah_diterima, d.jumlah_penerimaan_pembelian), (2, 3, 600))
+        self.assertIsNone(m.RiwayatStokMarketplace.objects.get(pk="POKDN0027992").nama_toko_marketplace)
+        waktu = m.OutboundPesanan.objects.get(pk="ORDER-0001").waktupesanan
+        self.assertEqual(timezone.localtime(waktu).isoformat(), "2026-12-18T16:24:00+07:00")
+        self.assertEqual(m.RakArea.objects.get(nama_rak="24D-1-E2-5-1").catatan, "DK2FG L; DK2FG M")
+
+    def test_choices_cover_the_data(self):
+        for model, _ in TABLES.values():
+            for f in model._meta.fields:
+                if f.choices:
+                    ada = set(model.objects.values_list(f.name, flat=True))
+                    self.assertLessEqual(ada, {k for k, _ in f.choices}, f"{model.__name__}.{f.name}")
 
 
 class SiapkanDemoTest(TestCase):
@@ -686,7 +726,7 @@ class ProsesPembelianTest(AlurTest):
         self.assertEqual((self.status(), self.stok()), ("Dipesan", (10, 0)))
 
     def test_sku_in_other_warehouse_is_refused(self):
-        self.detail("CBL-C-1M", 5)
+        self.detail("7RHX24MC", 5)
         self.assertContains(self.lakukan("dikirim"), "bukan Uji")
         self.assertEqual((self.status(), self.stok()), ("Dipesan", (10, 0)))
 

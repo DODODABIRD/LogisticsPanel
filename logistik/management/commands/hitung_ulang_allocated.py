@@ -1,4 +1,4 @@
-"""Recalculate Order Allocated from the Diproses and Dikemas orders.
+"""Recalculate Order Allocated from the Diproses and Menunggu Pickup orders.
 
     python manage.py hitung_ulang_allocated            # only show the differences
     python manage.py hitung_ulang_allocated --simpan   # save them
@@ -10,7 +10,7 @@ from logistik.services import selisih_allocated
 
 
 class Command(BaseCommand):
-    help = "Hitung ulang Order Allocated dari pesanan Diproses dan Dikemas (tanpa --simpan hanya menampilkan selisih)."
+    help = "Hitung ulang Order Allocated dari pesanan Diproses dan Menunggu Pickup (tanpa --simpan hanya menampilkan selisih)."
 
     def add_arguments(self, parser):
         parser.add_argument("--simpan", action="store_true", help="Simpan hasil hitungan ke database.")

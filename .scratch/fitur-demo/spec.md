@@ -33,8 +33,8 @@ The stock history of one SKU, with changes nobody recorded.
 
 - `LAG()` compares each entry's Stok Awal with the Stok Baru of the entry before it. The difference is the **Selisih**.
 - The newest entry is also compared with the current On Hand.
-- Entries are ordered by No. Daftar, which is handed out in the order stock changes.
-- A Selisih has no known cause. Receiving a purchase also creates one, because the ERD can't record it (ADR 0002).
+- Entries are ordered by Waktu. No. Daftar can be an order number, which has no order of its own.
+- A Selisih has no known cause. Receiving a purchase also creates one, because the Terima action doesn't write history (ADR 0002).
 
 ## 3. Bulk Proses Pesanan
 

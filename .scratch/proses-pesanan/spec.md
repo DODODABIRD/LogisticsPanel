@@ -9,10 +9,10 @@ Staff move a **Pesanan** and a **Pembelian** through their statuses with buttons
 | Action | Status | Effect |
 |---|---|---|
 | Proses | Baru → Diproses | Adds to **Order Allocated**. Refused if **Available** is too low or the order has no goods. |
-| Kemas | Diproses → Dikemas | Status only. |
-| Kirim | Dikemas → Dikirim | Asks for the package number. Takes the goods out of **On Hand** and **Order Allocated**, and writes stock history. |
-| Selesaikan | Dikirim → Selesai | Status only. |
-| Batalkan | Baru, Diproses or Dikemas → Dibatalkan | Releases allocated stock. |
+| Kemas | Diproses → Menunggu Pickup | Status only. |
+| Kirim | Menunggu Pickup → Sudah Dikirim | Asks for the package number. Takes the goods out of **On Hand** and **Order Allocated**, and writes stock history. |
+| Selesaikan | Sudah Dikirim → Selesai | Status only. |
+| Batalkan | Baru, Diproses or Menunggu Pickup → Dibatalkan | Releases allocated stock. |
 
 ## Pembelian
 
@@ -33,7 +33,7 @@ Tandai Dikirim and Terima are refused when a SKU isn't in the **Inventory List**
 ## To confirm
 
 - [ ] The status names of both flows.
-- [ ] Jumlah Penerimaan Pembelian = units that arrived; Jumlah Diterima = units accepted into stock.
+- [ ] Jumlah Penerimaan Pembelian = units that arrived; Jumlah Diterima = units accepted into stock. The team's data has Rupiah in the first one.
 - [ ] A purchase can't be cancelled once something has arrived. If the rest never comes, it stays Diterima Sebagian.
 
 ## Out of scope

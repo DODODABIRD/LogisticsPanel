@@ -17,7 +17,7 @@ A 10 to 12 minute walkthrough for the Database Technology presentation. Every st
 ### Once: put the new version live
 
 1. Set `DATABASE_URL` in `.env` to the Supabase **Session pooler** string (port 5432).
-2. Run `python manage.py migrate`. It adds two views; no table changes.
+2. Run `python manage.py migrate`. It adds the views and prepares the tables for the team's data.
 3. Push to GitHub. Vercel deploys by itself.
 
 ### Before every rehearsal and the real demo
@@ -160,13 +160,17 @@ The code is `_kunci_stok` and `proses` in `logistik/services.py`.
 
    ```sql
    SELECT nodaftar, stok_awal, perubahan, stokbaru,
-          LAG(stokbaru) OVER (ORDER BY LENGTH(nodaftar), nodaftar) AS stok_sebelumnya
+          LAG(stokbaru) OVER (ORDER BY waktu) AS stok_sebelumnya
    FROM riwayat_stok_detail
    WHERE nomor_sku = 'DEMO-KARTU'
-   ORDER BY LENGTH(nodaftar), nodaftar;
+   ORDER BY waktu;
    ```
 
    **You see:** in the last row, `stok_awal` is 72 but `stok_sebelumnya` is 52.
+
+5. Optional, with the team's real data: open Kartu Stok → `maskDuckbill`.
+
+   **You see:** *Selisih -13*. After the purchase of 16 December the stock was 743, but the next sale started at 730. Our data has no entry for those 13 units.
 
 **Say:** "`LAG` puts the previous row's stock next to the current row. If the two numbers differ, stock changed without a record."
 
@@ -240,5 +244,5 @@ Then empty `DATABASE_URL` in `.env`, so nobody changes the live database by acci
 - **Why a view and not a table?** A table would be a copy that goes stale. The view calculates from the real rows each time.
 - **Why is the view not in the ERD?** The ERD shows stored data. A view stores none.
 - **Can two orders block each other forever (deadlock)?** Stock rows are always locked in SKU order, so two orders can't each hold a row the other needs.
-- **Does Kartu Stok know who changed the stock?** No. It shows how much changed and between which two records. Receiving a purchase also shows up as a difference, because our ERD only links stock history to shops.
+- **Does Kartu Stok know who changed the stock?** No. It shows how much changed and between which two records. Receiving a purchase in the website also shows up as a difference, because that screen doesn't write history yet.
 - **Why use SQL when the project uses an ORM?** The website still reads both views through the ORM (`SaranPembelian` and `KartuStok` in `models.py`). Only the view definitions are SQL.

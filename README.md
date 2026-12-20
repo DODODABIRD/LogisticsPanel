@@ -26,7 +26,7 @@ python -m venv venv
 pip install -r requirements.txt
 # optional: copy .env.example to .env and set DATABASE_URL to use Supabase instead of SQLite
 python manage.py migrate        # create the 17 tables from the models
-python manage.py seed           # fill them with sample data (wipes old rows; never run it against Supabase twice)
+python manage.py seed           # fill them with the team's data (WIPES all 17 tables first; careful when .env points at Supabase)
 python manage.py createsuperuser  # your login: every page needs one
 python manage.py runserver      # open http://127.0.0.1:8000 and log in
 ```
@@ -49,7 +49,8 @@ logistik/registry.py                   which tables show in the menu and which c
 logistik/services.py                   order and purchase rules and queries; the file to change if the ERD changes
 logistik/views.py                      one set of CRUD views reused for all tables, plus the two Proses screens
 logistik/templates/logistik/           HTML pages (base layout, dashboard, list, detail, form, delete)
-logistik/management/commands/seed.py   sample data script (Juleo's file)
+logistik/data/insertgroup4.sql         the team's data as INSERT statements, with personal details masked (this repo is public)
+logistik/management/commands/seed.py   loads that file into the 17 tables; --berkas loads another one
 logistik/management/commands/hitung_ulang_allocated.py   recalculates Order Allocated from the orders (--simpan to save)
 logistik/management/commands/siapkan_demo.py   demo rows with fixed numbers (--hapus removes them); safe on the live database
 logistik/tests.py                      ERD check, smoke tests and flow tests (Juleo / QA)
@@ -62,7 +63,7 @@ Show the actual SQL Django generated (good for Output 2):
 
 ## Proses Pesanan and Proses Pembelian
 
-**Proses Pesanan** takes an order through Baru → Diproses → Dikemas → Dikirim → Selesai. **Proses Pembelian** takes a
+**Proses Pesanan** takes an order through Baru → Diproses → Menunggu Pickup → Sudah Dikirim → Selesai. **Proses Pembelian** takes a
 purchase through Dipesan → Dikirim → Selesai, also when goods arrive in parts. Stock is updated along the way, so the
 status can't be edited in the tables. Rules: [`.scratch/proses-pesanan/spec.md`](.scratch/proses-pesanan/spec.md).
 
@@ -91,11 +92,11 @@ FK with `docs/erd/erd.mmd`, so the check "ERD matches the tables 100%" is automa
 ## Guesses to confirm (search the code for `GUESS`)
 
 1. Choice lists for both statuses, `Marketplace`, `Sales_Status` and `SKU_Type`.
-2. `Jumlah_Penerimaan_Pembelian` = units that arrived; `Jumlah_Diterima` = units accepted into stock.
+2. `Jumlah_Penerimaan_Pembelian` = units that arrived; `Jumlah_Diterima` = units accepted into stock. **The team's data
+   contradicts this:** there the first one is an amount in Rupiah. The Terima screen still writes units.
 3. A purchase can't be cancelled once something has arrived.
 4. Available = On Hand − Order Allocated − Promo Reserved.
 5. Delete rules: detail lines and Rak SKU go with their parent (CASCADE); anything else still in use can't be deleted (PROTECT).
-6. Seed data is placeholder, with a fixed random seed so everyone gets the same rows.
 
 What this ERD can't record is listed in [ADR 0002](docs/adr/0002-erd-17-tabel-stok-sendiri.md).
 
@@ -104,7 +105,7 @@ What this ERD can't record is listed in [ADR 0002](docs/adr/0002-erd-17-tabel-st
 - **Orlando**: confirm the guesses, freeze `models.py`, then `makemigrations` and commit the migration.
 - **Melvin**: build on the Proses Pesanan and Proses Pembelian screens (rules in `services.py`).
 - **Aaron**: styling in `base.html`, nicer forms, dashboard.
-- **Juleo**: replace the lists at the top of `seed.py` with the team's data, run `python manage.py test`.
+- **Juleo**: keep `logistik/data/insertgroup4.sql` up to date, run `python manage.py test`.
 - **Jowi**: screenshots of dashboard, a list, a detail page with child tables, a form with a validation error.
 
 If the team changes a model: edit `docs/erd/erd.mmd` and `models.py`, run `python manage.py makemigrations` then `migrate`.

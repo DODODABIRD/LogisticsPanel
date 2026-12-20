@@ -29,7 +29,7 @@ How many units are physically in the **Gudang**.
 _Avoid_: Stok fisik
 
 **Order Allocated**:
-The part of **On Hand** promised to **Pesanan** that are Diproses or Dikemas.
+The part of **On Hand** promised to **Pesanan** that are Diproses or Menunggu Pickup.
 _Avoid_: Stok booked, held
 
 **Promo Reserved**:
@@ -93,7 +93,7 @@ _Avoid_: Penerima, customer
 ### Stock history
 
 **Riwayat Stok Marketplace**:
-One event that changed stock through a **Toko Marketplace**, with its package number and the account that did it.
+One event that changed stock, with its package number and the account that did it. A sale names its **Toko Marketplace**; a **Pembelian** has none.
 
 **Riwayat Stok Detail**:
 One SKU line of that event: stock before, change, stock after.

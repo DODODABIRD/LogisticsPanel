@@ -124,8 +124,8 @@ class KategoriTersier(models.Model):
 
 
 class InventoryList(models.Model):
-    SALES_STATUS = [(s, s) for s in ("Normal", "Laris", "Lambat", "Tidak Dijual")]  # GUESS
-    SKU_TYPE = [(s, s) for s in ("Tunggal", "Variasi")]  # GUESS
+    SALES_STATUS = [(s, s) for s in ("Active", "Laris", "Lambat", "Tidak Dijual")]  # GUESS, except Active
+    SKU_TYPE = [(s, s) for s in ("Single SKU", "Variasi")]  # GUESS, except Single SKU
 
     sku_name = teks("SKU", primary_key=True)
     warehouse = fk(Gudang, "Gudang", "inventory", db_column="warehouse")
@@ -150,8 +150,8 @@ class InventoryList(models.Model):
         "Perkiraan Penjualan Harian", max_digits=10, decimal_places=2, default=0)
     # Calculated in save(): available stock / forecast. Empty without a forecast.
     est_available_days = models.IntegerField("Perkiraan Hari Tersedia", null=True, blank=True, editable=False)
-    sales_status = teks("Status Penjualan", 20, choices=SALES_STATUS, default="Normal")
-    sku_type = teks("Tipe SKU", 20, choices=SKU_TYPE, default="Tunggal")
+    sales_status = teks("Status Penjualan", 20, choices=SALES_STATUS, default="Active")
+    sku_type = teks("Tipe SKU", 20, choices=SKU_TYPE, default="Single SKU")
     note = models.TextField("Catatan", blank=True, default="")
 
     @property
@@ -278,6 +278,8 @@ class InboundDetailPembelian(models.Model):
     jumlah_pembelian = jumlah("Jumlah Pembelian")
     biaya_dibagi_tunggal = uang("Biaya Dibagi (per unit)", default=0)
     # GUESS: "penerimaan" counts every unit that arrived, "diterima" the units accepted into stock.
+    # The team's data (insertgroup4.sql) holds Rupiah in "penerimaan" and more units accepted than
+    # bought, so the database can't check these two. services.terima still does.
     jumlah_diterima = jumlah("Jumlah Diterima (masuk stok)", default=0)
     jumlah_penerimaan_pembelian = jumlah("Jumlah Penerimaan (tiba)", default=0)
 
@@ -288,10 +290,6 @@ class InboundDetailPembelian(models.Model):
         constraints = [
             models.CheckConstraint(condition=Q(jumlah_pembelian__gt=0), name="pembelian_jumlah_positif",
                                    violation_error_message="Jumlah pembelian harus lebih dari 0."),
-            models.CheckConstraint(
-                condition=Q(jumlah_diterima__lte=F("jumlah_penerimaan_pembelian"))
-                & Q(jumlah_penerimaan_pembelian__lte=F("jumlah_pembelian")),
-                name="pembelian_diterima_lte_tiba_lte_beli"),
         ]
 
     def __str__(self):
@@ -301,7 +299,7 @@ class InboundDetailPembelian(models.Model):
 # ---------- Penjualan (outbound) ----------
 
 class TokoMarketplace(models.Model):
-    MARKETPLACE = [(s, s) for s in ("Shopee", "Tokopedia", "TikTok Shop", "Lazada")]  # GUESS
+    MARKETPLACE = [(s, s) for s in ("Shopee", "Tokopedia", "TikTok", "Lazada")]  # GUESS
 
     nama_toko = teks("Nama Toko", primary_key=True)
     marketplace = teks("Marketplace", 30, choices=MARKETPLACE)
@@ -330,7 +328,8 @@ class ProdukMarketplace(models.Model):
 
 
 class OutboundPesanan(models.Model):
-    STATUS = [(s, s) for s in ("Baru", "Diproses", "Dikemas", "Dikirim", "Selesai", "Dibatalkan")]  # GUESS
+    STATUS = [(s, s) for s in ("Baru", "Diproses", "Menunggu Pickup", "Sudah Dikirim", "Selesai",  # GUESS
+                                "Dibatalkan")]
 
     nomorpesanan = teks("Nomor Pesanan", 50, primary_key=True)
     namatoko = fk(TokoMarketplace, "Toko", "pesanan", db_column="namatoko")
@@ -398,7 +397,10 @@ class RiwayatStokSku(models.Model):
 
 class RiwayatStokMarketplace(models.Model):
     nodaftar = teks("No. Daftar", 50, primary_key=True)
-    nama_toko_marketplace = fk(TokoMarketplace, "Toko", "riwayat", db_column="nama_toko_marketplace")
+    # Empty for an entry that isn't a sale, e.g. a Pembelian.
+    nama_toko_marketplace = models.ForeignKey(
+        TokoMarketplace, PROTECT, db_column="nama_toko_marketplace", related_name="riwayat", verbose_name="Toko",
+        null=True, blank=True)
     nopaket = opsional("No. Paket", 50)
     akun = opsional("Akun", 150)
     jenis = teks("Jenis", 30, default="Penjualan")
@@ -463,7 +465,7 @@ class KartuStok(models.Model):
     nomor_sku = models.CharField(max_length=100)
     waktu = models.DateTimeField()
     jenis = models.CharField(max_length=30)
-    toko = models.CharField(max_length=100)
+    toko = models.CharField(max_length=100, null=True)  # empty for a purchase
     nopaket = models.CharField(max_length=50)
     akun = models.CharField(max_length=150)
     stok_awal = models.IntegerField()

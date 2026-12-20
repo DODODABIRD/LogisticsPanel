@@ -37,14 +37,17 @@ Open `.env` and set `DATABASE_URL` to the **Session pooler** string (port 5432).
 
 ```bash
 python manage.py migrate             # creates the 17 tables (+ Django's own) in Supabase
-python manage.py seed                # sample data: run this ONCE, see the warning below
+python manage.py seed                # the team's data: run this ONCE, see the warning below
 python manage.py createsuperuser     # your own login (required: every page needs one)
 python manage.py runserver           # log in at http://127.0.0.1:8000 and check it shows Supabase data
 ```
 
 > ⚠️ **Never run `seed` against Supabase again after the first time.** It deletes every row in all
-> 17 tables before inserting the sample data, so it would wipe everything the team has entered.
+> 17 tables before inserting the data from `logistik/data/insertgroup4.sql`, so it would wipe everything the team has entered.
 > Before running `seed` on your laptop, check that `DATABASE_URL` in your `.env` is empty (SQLite).
+
+The file in the repo has names, phone numbers and order numbers masked. The live database holds the real ones, loaded with
+`python manage.py seed --berkas logistik/data/insertgroup4.asli.sql`. That file is gitignored; **never commit it**.
 
 In Supabase → **Table Editor** you should now see `gudang`, `inventory_list`, `outbound_pesanan` and the rest.
 Migrations `0002` and `0005` turn on Row Level Security for every table, so Supabase's public REST API can't
@@ -92,7 +95,7 @@ Changing the schema later: edit `models.py`, run `makemigrations` and `migrate` 
 New tables need Row Level Security too: copy the `khusus_postgres` step from migration `0005` into the new migration.
 
 Migration `0006` creates two views on top of the tables. PostgreSQL refuses to change or remove a column a view uses, so a
-migration that does that must drop the views first and create them again afterwards (reuse `hapus_view` and `buat_view` from `0006`).
+migration that does that must drop the views first and create them again afterwards (`0007` shows how).
 
 ### One-time switch to the 17-table ERD
 
