@@ -1,24 +1,52 @@
 {% extends "logistik/base.html" %}
 {% block title %}Masuk{% endblock %}
 {% block content %}
-<div class="login-card">
-  <h1>Masuk</h1>
-  <form method="post" action="{% url 'login' %}" class="card">
-    {% csrf_token %}
-    {% if form.non_field_errors %}<div class="msg error">Username atau password salah. Coba lagi.</div>{% endif %}
-    <div class="field">
-      <label for="{{ form.username.id_for_label }}">Username</label>
-      {{ form.username }}
-      {{ form.username.errors }}
+<div class="login-split">
+  <section class="login-brand">
+    <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.15);padding-bottom:18px;">
+      <div style="display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-0.02em;">
+        <span style="width:12px;height:12px;background:#DC2626;display:inline-block;"></span>
+        <span>JMK <span style="color:#DC2626;">Logistics</span></span>
+      </div>
+      <span style="font-family:var(--font-mono);font-size:11px;padding:3px 8px;border:1px solid rgba(255,255,255,.22);color:#D1D5DB;">WMS</span>
     </div>
-    <div class="field">
-      <label for="{{ form.password.id_for_label }}">Password</label>
-      {{ form.password }}
-      {{ form.password.errors }}
+
+    <div style="margin:40px 0;">
+      <div class="eyebrow" style="color:#9CA3AF;">Portal Operasional Internal</div>
+      <h1>Sistem Manajemen Gudang, Inbound &amp; Outbound Terpadu.</h1>
+      <p class="lead">Kelola rak multi-gudang, stok SKU, saran pembelian otomatis, proses pesanan marketplace, hingga kartu stok dalam satu panel operasional.</p>
     </div>
-    <input type="hidden" name="next" value="{{ next }}">
-    <button class="btn primary" type="submit">Masuk</button>
-  </form>
-  <p class="muted">Belum punya akun? Minta ke admin panel.</p>
+
+    <div class="login-points">
+      <div><div class="pt-k">01 / INVENTARIS</div><div class="pt-v">Stok fisik, alokasi pesanan, &amp; peringatan stok menipis.</div></div>
+      <div><div class="pt-k">02 / INBOUND 1688</div><div class="pt-v">Pemasok, pembelian, &amp; penerimaan barang terukur.</div></div>
+      <div><div class="pt-k">03 / OUTBOUND &amp; LOG</div><div class="pt-v">Proses pesanan massal &amp; audit kartu stok real-time.</div></div>
+    </div>
+  </section>
+
+  <section class="login-panel">
+    <div class="login-card">
+      <div class="eyebrow">Akses Staff &amp; Admin</div>
+      <h1 style="margin-bottom:6px;">Masuk</h1>
+      <p class="muted" style="margin:0 0 24px;">Gunakan akun operasional gudang JMK Logistics Anda.</p>
+      <form method="post" action="{% url 'login' %}" class="card">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="msg error">Username atau password salah. Coba lagi.</div>{% endif %}
+        <div class="field">
+          <label for="{{ form.username.id_for_label }}">Username</label>
+          {{ form.username }}
+          {{ form.username.errors }}
+        </div>
+        <div class="field">
+          <label for="{{ form.password.id_for_label }}">Password</label>
+          {{ form.password }}
+          {{ form.password.errors }}
+        </div>
+        <input type="hidden" name="next" value="{{ next }}">
+        <button class="btn primary" type="submit">Masuk ↗</button>
+      </form>
+      <p class="muted" style="margin-top:20px;">Belum punya akun? Minta ke admin panel.</p>
+    </div>
+  </section>
 </div>
 {% endblock %}

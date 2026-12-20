@@ -1,24 +1,31 @@
 {% extends "logistik/base.html" %}
 {% block title %}Kartu Stok{% endblock %}
 {% block content %}
-<h1>Kartu Stok</h1>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Audit Pergerakan Barang</p>
+    <h1>Kartu Stok</h1>
+  </div>
+  <span class="muted mono">{{ page.paginator.count }} SKU</span>
+</div>
 <div class="toolbar">
   <form method="get"><input name="q" value="{{ q }}" placeholder="Cari SKU..." aria-label="Cari SKU"><button class="btn">Cari</button></form>
-  {% if q %}<a href="?">Reset</a>{% endif %}
-  <span class="muted">{{ page.paginator.count }} SKU</span>
+  {% if q %}<a class="btn" href="?">Reset</a>{% endif %}
 </div>
+<div class="table-wrap">
 <table>
   <tr><th>SKU</th><th>Judul</th><th>On Hand</th><th>Catatan riwayat</th><th>Selisih di riwayat</th><th>Belum tercatat</th></tr>
   {% for pk, k in rows %}
-  <tr><td><a href="{% url 'kartu-stok-sku' pk %}">{{ k.sku }}</a></td><td>{{ k.judul }}</td><td>{{ k.on_hand }}</td><td>{{ k.entri }}</td>
-      <td>{% if k.celah %}<strong style="color:var(--danger)">{{ k.celah }} kali</strong>{% else %}-{% endif %}</td>
-      <td>{% if k.belum_tercatat %}<strong style="color:var(--danger)">{{ k.belum_tercatat|stringformat:"+d" }}</strong>{% else %}-{% endif %}</td></tr>
+  <tr><td class="mono"><a href="{% url 'kartu-stok-sku' pk %}">{{ k.sku }}</a></td><td>{{ k.judul }}</td><td class="mono">{{ k.on_hand }}</td><td class="mono">{{ k.entri }}</td>
+      <td class="mono">{% if k.celah %}<strong style="color:var(--danger)">{{ k.celah }} kali</strong>{% else %}-{% endif %}</td>
+      <td class="mono">{% if k.belum_tercatat %}<strong style="color:var(--danger)">{{ k.belum_tercatat|stringformat:"+d" }}</strong>{% else %}-{% endif %}</td></tr>
   {% empty %}<tr><td colspan="6" class="muted">Tidak ada SKU.</td></tr>{% endfor %}
 </table>
+</div>
 {% if page.paginator.num_pages > 1 %}
 <div class="pager">
   {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}&q={{ q|urlencode }}">‹ Sebelumnya</a>{% endif %}
-  <span class="muted">Halaman {{ page.number }} / {{ page.paginator.num_pages }}</span>
+  <span class="muted mono">Halaman {{ page.number }} / {{ page.paginator.num_pages }}</span>
   {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}&q={{ q|urlencode }}">Berikutnya ›</a>{% endif %}
 </div>
 {% endif %}

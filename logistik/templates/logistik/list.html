@@ -1,13 +1,19 @@
 {% extends "logistik/base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<h1>{{ title }}</h1>
-<div class="toolbar">
-  <a class="btn primary" href="{% url 'create' slug %}">+ Tambah</a>
-  <form method="get"><input name="q" value="{{ q }}" placeholder="Cari..."><button class="btn">Cari</button></form>
-  {% if q %}<a href="{% url 'list' slug %}">Reset</a>{% endif %}
-  <span class="muted">{{ page.paginator.count }} data</span>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Master &amp; Operasional Data</p>
+    <h1>{{ title }}</h1>
+  </div>
+  <a class="btn primary" href="{% url 'create' slug %}">+ Tambah ↗</a>
 </div>
+<div class="toolbar">
+  <form method="get"><input name="q" value="{{ q }}" placeholder="Cari..."><button class="btn">Cari</button></form>
+  {% if q %}<a class="btn" href="{% url 'list' slug %}">Reset</a>{% endif %}
+  <span class="muted mono">{{ page.paginator.count }} data</span>
+</div>
+<div class="table-wrap">
 <table>
   <tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}<th></th></tr>
   {% for pk, cells in rows %}
@@ -17,10 +23,11 @@
   </tr>
   {% empty %}<tr><td colspan="{{ headers|length|add:1 }}" class="muted">Tidak ada data.</td></tr>{% endfor %}
 </table>
+</div>
 {% if page.paginator.num_pages > 1 %}
 <div class="pager">
   {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}&q={{ q|urlencode }}">‹ Sebelumnya</a>{% endif %}
-  <span class="muted">Halaman {{ page.number }} / {{ page.paginator.num_pages }}</span>
+  <span class="muted mono">Halaman {{ page.number }} / {{ page.paginator.num_pages }}</span>
   {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}&q={{ q|urlencode }}">Berikutnya ›</a>{% endif %}
 </div>
 {% endif %}

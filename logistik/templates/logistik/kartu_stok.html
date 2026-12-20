@@ -1,31 +1,39 @@
 {% extends "logistik/base.html" %}
 {% block title %}Kartu Stok {{ k.sku }}{% endblock %}
 {% block content %}
-<h1>Kartu Stok: {{ k.sku }}</h1>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Audit Detail SKU</p>
+    <h1>Kartu Stok: {{ k.sku }}</h1>
+  </div>
+  <a class="btn" href="{% url 'kartu-stok' %}">← Kembali ke Kartu Stok</a>
+</div>
 <div class="card"><dl>
   <dt>Judul</dt><dd>{{ k.judul }}</dd>
-  <dt>On Hand sekarang</dt><dd><a href="{% url 'detail' 'inventory' pk_url %}">{{ k.on_hand }}</a></dd>
-  <dt>Catatan riwayat</dt><dd>{{ k.entri }}</dd>
+  <dt>On Hand sekarang</dt><dd class="mono"><a href="{% url 'detail' 'inventory' pk_url %}">{{ k.on_hand }}</a></dd>
+  <dt>Catatan riwayat</dt><dd class="mono">{{ k.entri }}</dd>
 </dl></div>
 <h2>Riwayat, terbaru di atas</h2>
+<div class="table-wrap">
 <table>
   <tr><th>Waktu</th><th>No. Daftar</th><th>Jenis</th><th>Toko</th><th>No. Paket</th><th>Akun</th><th>Stok awal</th><th>Perubahan</th><th>Stok baru</th></tr>
   {% if k.belum_tercatat and page.number == 1 %}
   <tr><td colspan="9" style="color:var(--danger)"><strong>Selisih {{ k.belum_tercatat|stringformat:"+d" }}</strong>: On Hand sekarang {{ k.on_hand }}, berubah sejak catatan terakhir tanpa riwayat.</td></tr>
   {% endif %}
   {% for b in page %}
-  <tr><td>{{ b.waktu }}</td><td>{{ b.nodaftar }}</td><td>{{ b.jenis }}</td><td>{{ b.toko }}</td><td>{{ b.nopaket|default:"-" }}</td><td>{{ b.akun|default:"-" }}</td>
-      <td>{{ b.stok_awal }}</td><td>{{ b.perubahan|stringformat:"+d" }}</td><td>{{ b.stokbaru }}</td></tr>
+  <tr><td class="mono">{{ b.waktu }}</td><td class="mono">{{ b.nodaftar }}</td><td>{{ b.jenis }}</td><td>{{ b.toko }}</td><td class="mono">{{ b.nopaket|default:"-" }}</td><td>{{ b.akun|default:"-" }}</td>
+      <td class="mono">{{ b.stok_awal }}</td><td class="mono"><strong>{{ b.perubahan|stringformat:"+d" }}</strong></td><td class="mono">{{ b.stokbaru }}</td></tr>
   {% if b.selisih %}
   <tr><td colspan="9" style="color:var(--danger)"><strong>Selisih {{ b.selisih|stringformat:"+d" }}</strong>: stok berubah dari {{ b.stok_sebelumnya }} menjadi {{ b.stok_awal }} tanpa riwayat.</td></tr>
   {% endif %}
   {% empty %}<tr><td colspan="9" class="muted">Belum ada riwayat stok untuk SKU ini.</td></tr>{% endfor %}
 </table>
-<p class="muted">Selisih bisa berasal dari penerimaan pembelian atau On Hand yang diubah langsung. Keduanya tidak menulis riwayat.</p>
+</div>
+<p class="muted" style="margin-top:12px;">Selisih bisa berasal dari penerimaan pembelian atau On Hand yang diubah langsung. Keduanya tidak menulis riwayat.</p>
 {% if page.paginator.num_pages > 1 %}
 <div class="pager">
   {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}">‹ Sebelumnya</a>{% endif %}
-  <span class="muted">Halaman {{ page.number }} / {{ page.paginator.num_pages }}</span>
+  <span class="muted mono">Halaman {{ page.number }} / {{ page.paginator.num_pages }}</span>
   {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}">Berikutnya ›</a>{% endif %}
 </div>
 {% endif %}
