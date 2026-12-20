@@ -13,8 +13,8 @@ GRUP = {
         "rak-sku": (m.RakSku, ["sku_gudang", "nama_rak", "gudang"]),
     },
     "Produk": {
-        "inventory": (m.InventoryList, ["sku_name", "title", "warehouse", "shelf", "on_hand", "order_allocated",
-                                        "promo_reserved", "available_for_warehouse", "on_the_way",
+        "inventory": (m.InventoryList, ["sku_name", "image_url", "title", "warehouse", "shelf", "on_hand",
+                                        "order_allocated", "promo_reserved", "available_for_warehouse", "on_the_way",
                                         "est_available_days", "sales_status"]),
         "kategori-sekunder": (m.KategoriSekunder, ["secondary_category", "primary_category"]),
         "kategori-tersier": (m.KategoriTersier, ["tertiary_category", "secondary_category"]),
@@ -26,7 +26,7 @@ GRUP = {
         "detail-pembelian": (m.InboundDetailPembelian, ["nomor_pembelian", "nomor_sku", "jumlah_pembelian",
                                                         "jumlah_penerimaan_pembelian", "jumlah_diterima",
                                                         "biaya_dibagi_tunggal"]),
-        "produk-pembelian": (m.InboundProduct, ["nomor_sku", "nama", "berat_g"]),
+        "produk-pembelian": (m.InboundProduct, ["nomor_sku", "tautan_gambar", "nama", "berat_g"]),
     },
     "Penjualan": {
         "toko": (m.TokoMarketplace, ["nama_toko", "marketplace"]),

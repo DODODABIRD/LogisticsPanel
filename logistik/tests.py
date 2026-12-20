@@ -213,6 +213,20 @@ class CrudPagesTest(TestCase):
         self.assertContains(r, "<dt>Berat (g)</dt><dd>60\n")
         self.assertContains(self.client.get(reverse("list", args=["detail-pesanan"])), "Rp ")
 
+    def test_image_preview(self):
+        link = "https://cdn.example.com/kabel.jpg"
+        for slug, kolom in (("inventory", "image_url"), ("produk-pembelian", "tautan_gambar")):
+            model = TABLES[slug][0]
+            obj = model.objects.first()
+            urls = [reverse("list", args=[slug]), reverse("detail", args=[slug, _pk_url(obj)])]
+            for url in urls:
+                with self.subTest(url=url, link="kosong"):
+                    self.assertNotContains(self.client.get(url), "<img")
+            model.objects.filter(pk=obj.pk).update(**{kolom: link})
+            for url in urls:
+                with self.subTest(url=url, link=link):
+                    self.assertContains(self.client.get(url), f'<img class="thumb" src="{link}"', count=1)
+
     def test_search_finds_parent_key(self):
         r = self.client.get(reverse("list", args=["rak-sku"]), {"q": "CBL-C"})
         self.assertContains(r, "1 data")

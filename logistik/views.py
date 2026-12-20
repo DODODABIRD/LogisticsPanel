@@ -4,7 +4,7 @@ Every read and write goes through the Django ORM (Model.objects..., form.save(),
 obj.delete()); there is no raw SQL anywhere in the app.
 """
 from django.contrib import messages
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import F, ProtectedError, Q
 from django.forms import modelform_factory
 from django.http import Http404
@@ -59,13 +59,15 @@ def _get(model, pk, kunci=False):
 
 
 def _cell(obj, name):
-    """Return (text, link) for one column of one row."""
+    """Return (text, link) for one column of one row, or (url, None, True) for an image."""
     field = obj._meta.get_field(name)
     value = getattr(obj, name)
     if field.is_relation:
         return (str(value), ("detail", SLUG_BY_MODEL[type(value)], _pk_url(value)))
     if value in (None, ""):
         return ("-", None)
+    if isinstance(field, models.URLField):  # every URL column holds an image link
+        return (value, None, True)
     if name in KOLOM_RUPIAH:
         return (("-Rp " if value < 0 else "Rp ") + f"{abs(value):,.0f}".replace(",", "."), None)
     if isinstance(value, Decimal):  # a weight, size or rate

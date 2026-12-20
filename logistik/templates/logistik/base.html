@@ -42,6 +42,10 @@
   .stat .l { color:var(--muted); }
   dl { display:grid; grid-template-columns:200px 1fr; gap:6px 16px; margin:0; }
   dt { color:var(--muted); }
+  .thumb { display:block; width:48px; height:48px; object-fit:contain; background:#fff; border:1px solid var(--line); border-radius:6px; }
+  dd .thumb, .field .thumb { width:auto; height:auto; max-width:min(240px, 100%); max-height:240px; }
+  .field .thumb { margin-top:8px; }
+  [hidden] { display:none !important; }
   .muted { color:var(--muted); }
   .pager { margin-top:12px; display:flex; gap:8px; align-items:center; }
   nav { display:flex; flex-direction:column; }

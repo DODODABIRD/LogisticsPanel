@@ -15,4 +15,31 @@
   <button class="btn primary" type="submit">Simpan</button>
   <a class="btn" href="{% if obj %}{% url 'detail' slug pk_url %}{% else %}{% url 'list' slug %}{% endif %}">Batal</a>
 </form>
+<script>
+  // Image links: show the picture under the field while the link is typed or pasted.
+  document.querySelectorAll("input[type=url]").forEach(input => {
+    const img = document.createElement("img");
+    img.className = "thumb";
+    img.alt = "Preview gambar";
+    img.referrerPolicy = "no-referrer";
+    const pesan = document.createElement("div");
+    pesan.className = "muted";
+    pesan.setAttribute("role", "status");
+    input.after(img, pesan);
+    img.onload = () => { img.hidden = false; };
+    img.onerror = () => { pesan.textContent = "Gambar tidak bisa dimuat. Cek link-nya."; };
+    const tampilkan = () => {
+      const link = input.value.trim();
+      img.hidden = true;
+      pesan.textContent = "";
+      img.removeAttribute("src");  // also drops a picture that is still loading
+      if (!link) return;
+      if (/^https?:\/\/./i.test(link)) img.src = link;
+      else img.onerror();
+    };
+    let tunggu;
+    input.addEventListener("input", () => { clearTimeout(tunggu); tunggu = setTimeout(tampilkan, 300); });
+    tampilkan();
+  });
+</script>
 {% endblock %}
