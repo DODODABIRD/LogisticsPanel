@@ -1,16 +1,24 @@
 {% extends "logistik/base.html" %}
 {% block title %}Saran Pembelian{% endblock %}
 {% block content %}
-<h1>Saran Pembelian</h1>
-<p class="muted">SKU yang stoknya bisa habis sebelum pembelian berikutnya tiba, dihitung dari penjualan 30 hari terakhir.</p>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Restock Intelligence</p>
+    <h1>Saran Pembelian</h1>
+  </div>
+  <a class="btn primary" href="{% url 'create' 'pembelian' %}">+ Buat Pembelian ↗</a>
+</div>
+<p class="muted" style="margin-top:0;">SKU yang stoknya bisa habis sebelum pembelian berikutnya tiba, dihitung dari penjualan 30 hari terakhir.</p>
+<div class="table-wrap">
 <table>
   <tr><th>Pemasok terakhir</th><th>SKU</th><th>Terjual 30 hari</th><th>Available</th><th>On The Way</th><th>Dipesan</th><th>Pesanan Baru</th><th>Posisi stok</th><th>Titik pesan</th><th>Saran beli</th></tr>
   {% for pk, s in rows %}
-  <tr><td>{{ s.pemasok|default:"Belum ada" }}</td><td><a href="{% url 'detail' 'inventory' pk %}">{{ s.sku }}</a></td>
-      <td>{{ s.terjual }}</td><td>{{ s.available }}</td><td>{{ s.on_the_way }}</td><td>{{ s.dipesan }}</td>
-      <td>{{ s.menunggu }}</td><td>{{ s.posisi }}</td><td>{{ s.titik_pesan }}</td><td><strong>{{ s.saran }}</strong></td></tr>
+  <tr><td>{{ s.pemasok|default:"Belum ada" }}</td><td class="mono"><a href="{% url 'detail' 'inventory' pk %}">{{ s.sku }}</a></td>
+      <td class="mono">{{ s.terjual }}</td><td class="mono">{{ s.available }}</td><td class="mono">{{ s.on_the_way }}</td><td class="mono">{{ s.dipesan }}</td>
+      <td class="mono">{{ s.menunggu }}</td><td class="mono">{{ s.posisi }}</td><td class="mono">{{ s.titik_pesan }}</td><td class="mono"><strong style="color:var(--brand);">{{ s.saran }}</strong></td></tr>
   {% empty %}<tr><td colspan="10" class="muted">Belum ada yang perlu dibeli.</td></tr>{% endfor %}
 </table>
-<p class="muted">Posisi stok = Available + On The Way + Dipesan − Pesanan Baru.<br>
+</div>
+<p class="muted" style="margin-top:14px;">Posisi stok = Available + On The Way + Dipesan − Pesanan Baru.<br>
 Titik pesan = penjualan 14 hari + Stock Alert. Saran beli mengisi stok sampai cukup untuk 44 hari + Stock Alert.</p>
 {% endblock %}

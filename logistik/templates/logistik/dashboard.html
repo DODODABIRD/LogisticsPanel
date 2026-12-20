@@ -1,7 +1,17 @@
 {% extends "logistik/base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<h1>Dashboard</h1>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Ringkasan Operasional</p>
+    <h1>Dashboard</h1>
+  </div>
+  <div class="toolbar" style="margin-bottom:0;">
+    <a class="btn" href="{% url 'saran-pembelian' %}">Saran Pembelian ↗</a>
+    <a class="btn primary" href="{% url 'proses-pesanan' %}">Proses Pesanan ↗</a>
+  </div>
+</div>
+
 <div class="grid">
   {% for s, label, n in counts %}
   <a class="card stat" href="{% url 'list' s %}"><div class="n">{{ n }}</div><div class="l">{{ label }}</div></a>
@@ -9,26 +19,32 @@
 </div>
 
 <h2>Pesanan terbaru</h2>
+<div class="table-wrap">
 <table>
   <tr><th>Nomor Pesanan</th><th>Toko</th><th>Pembeli</th><th>Waktu</th><th>Status</th></tr>
   {% for o, pk in pesanan_terbaru %}
-  <tr><td><a href="{% url 'detail' 'pesanan' pk %}">{{ o }}</a></td><td>{{ o.namatoko }}</td>
-      <td>{{ o.namapembeli }}</td><td>{{ o.waktupesanan }}</td><td>{{ o.statuspesanan }}</td></tr>
+  <tr><td class="mono"><a href="{% url 'detail' 'pesanan' pk %}">{{ o }}</a></td><td>{{ o.namatoko }}</td>
+      <td>{{ o.namapembeli }}</td><td class="mono">{{ o.waktupesanan }}</td><td>{{ o.statuspesanan }}</td></tr>
   {% empty %}<tr><td colspan="5" class="muted">Belum ada pesanan.</td></tr>{% endfor %}
 </table>
+</div>
 
 <h2>Pesanan per status</h2>
+<div class="table-wrap">
 <table>
   <tr><th>Status</th><th>Jumlah</th></tr>
-  {% for status, n in pesanan_per_status %}<tr><td>{{ status }}</td><td>{{ n }}</td></tr>{% endfor %}
+  {% for status, n in pesanan_per_status %}<tr><td>{{ status }}</td><td class="mono"><strong>{{ n }}</strong></td></tr>{% endfor %}
 </table>
+</div>
 
 <h2>Stok menipis (Available ≤ Stock Alert)</h2>
+<div class="table-wrap">
 <table>
   <tr><th>SKU</th><th>Gudang</th><th>On Hand</th><th>Allocated</th><th>Available</th><th>Stock Alert</th><th>On The Way</th></tr>
   {% for i, pk in stok_menipis %}
-  <tr><td><a href="{% url 'detail' 'inventory' pk %}">{{ i }}</a></td><td>{{ i.warehouse_id }}</td><td>{{ i.on_hand }}</td>
-      <td>{{ i.order_allocated }}</td><td><strong>{{ i.available_for_warehouse }}</strong></td><td>{{ i.stock_alert }}</td><td>{{ i.on_the_way }}</td></tr>
+  <tr><td class="mono"><a href="{% url 'detail' 'inventory' pk %}">{{ i }}</a></td><td>{{ i.warehouse_id }}</td><td class="mono">{{ i.on_hand }}</td>
+      <td class="mono">{{ i.order_allocated }}</td><td class="mono"><strong style="color:var(--brand);">{{ i.available_for_warehouse }}</strong></td><td class="mono">{{ i.stock_alert }}</td><td class="mono">{{ i.on_the_way }}</td></tr>
   {% empty %}<tr><td colspan="7" class="muted">Semua stok aman.</td></tr>{% endfor %}
 </table>
+</div>
 {% endblock %}
