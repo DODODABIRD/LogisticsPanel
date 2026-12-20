@@ -344,6 +344,71 @@ def batalkan_pembelian(pembelian, akun):
             inv.save(update_fields=["on_the_way"])
 
 
+# ---------- several orders at once ----------
+
+def proses_banyak(id_pesanan, akun=""):
+    """Run Proses on each order, oldest first. Returns ([processed ids], [(refused id, reason)]).
+
+    Every order is its own transaction, so a refused order doesn't undo the others.
+    """
+    berhasil, ditolak = [], []
+    urut = (m.OutboundPesanan.objects.filter(pk__in=id_pesanan).order_by("waktupesanan", "pk")
+            .values_list("pk", flat=True))
+    for id_ in list(urut):
+        try:
+            proses(id_, akun=akun)
+        except AksiDitolak as e:
+            ditolak.append((id_, str(e)))
+        else:
+            berhasil.append(id_)
+    return berhasil, ditolak
+
+
+# ---------- reports (read from the database views) ----------
+
+def saran_pembelian():
+    """SKUs that need buying, grouped by supplier; SKUs without a supplier come last."""
+    return (m.SaranPembelian.objects.filter(saran__gt=0).select_related("sku")
+            .order_by(models.F("pemasok").asc(nulls_last=True), "-saran", "pk"))
+
+
+@dataclass
+class RingkasanKartu:
+    sku: str
+    judul: str
+    on_hand: int
+    entri: int = 0
+    celah: int = 0              # history lines that don't continue from the line before
+    belum_tercatat: int = 0     # On Hand now, minus the stock after the newest line
+
+
+def _ringkasan_kartu(daftar_inv):
+    sku = [i.pk for i in daftar_inv]
+    ada = {r["nomor_sku"]: r for r in m.KartuStok.objects.filter(nomor_sku__in=sku).order_by().values("nomor_sku")
+           .annotate(entri=Count("nodaftar"), celah=Count("nodaftar", filter=~Q(selisih=0)))}
+    akhir = dict(m.KartuStok.objects.filter(nomor_sku__in=sku, urutan=1).values_list("nomor_sku", "stokbaru"))
+    return [RingkasanKartu(i.pk, i.title, i.on_hand, ada[i.pk]["entri"], ada[i.pk]["celah"],
+                           i.on_hand - akhir[i.pk]) if i.pk in ada
+            else RingkasanKartu(i.pk, i.title, i.on_hand) for i in daftar_inv]
+
+
+def daftar_kartu(q="", halaman=None):
+    """One page of RingkasanKartu."""
+    qs = m.InventoryList.objects.filter(Q(pk__icontains=q) | Q(title__icontains=q)).order_by("pk")
+    page = Paginator(qs, 20).get_page(halaman)
+    page.object_list = _ringkasan_kartu(list(page.object_list))
+    return page
+
+
+def kartu_stok(sku, halaman=None):
+    """(RingkasanKartu, one page of history lines, newest first), or None if the SKU doesn't exist."""
+    inv = m.InventoryList.objects.filter(pk=sku).first()
+    if inv is None:
+        return None
+    baris = m.KartuStok.objects.filter(nomor_sku=sku).order_by("urutan")
+    return _ringkasan_kartu([inv])[0], Paginator(baris, 50).get_page(halaman)
+
+
 # ---------- guard for the generic table screens ----------
 
 def alasan_terkunci(obj, hapus=False):

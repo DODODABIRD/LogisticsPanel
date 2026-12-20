@@ -38,4 +38,4 @@ Tandai Dikirim and Terima are refused when a SKU isn't in the **Inventory List**
 
 ## Out of scope
 
-Returns, courier data, bundles, bulk processing, label printing, marketplace API sync.
+Returns, courier data, bundles, label printing, marketplace API sync.

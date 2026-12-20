@@ -43,6 +43,7 @@ Deploying to Vercel + Supabase: see **[DEPLOY.md](DEPLOY.md)**.
 panel/settings.py                      database (DATABASE_URL or SQLite), language (id), timezone, Vercel settings
 logistik/models.py                     the 17 ORM models = the ERD (Output 3 must match this file)
 logistik/migrations/0005_erd_17_tabel.py   SQL schema of the current ERD (screenshot for Output 2)
+logistik/migrations/0006_view_saran_dan_kartu_stok.py   SQL of the two views behind Saran Pembelian and Kartu Stok
 logistik/migrations/0001 to 0004       the old 12-table schema and its removal; keep them, the live database needs them
 logistik/registry.py                   which tables show in the menu and which columns the list shows
 logistik/services.py                   order and purchase rules and queries; the file to change if the ERD changes
@@ -50,7 +51,9 @@ logistik/views.py                      one set of CRUD views reused for all tabl
 logistik/templates/logistik/           HTML pages (base layout, dashboard, list, detail, form, delete)
 logistik/management/commands/seed.py   sample data script (Juleo's file)
 logistik/management/commands/hitung_ulang_allocated.py   recalculates Order Allocated from the orders (--simpan to save)
+logistik/management/commands/siapkan_demo.py   demo rows with fixed numbers (--hapus removes them); safe on the live database
 logistik/tests.py                      ERD check, smoke tests and flow tests (Juleo / QA)
+docs/demo-database.md                  step-by-step script for the database demo
 docs/adr/                              decisions and their consequences
 ```
 
@@ -62,6 +65,14 @@ Show the actual SQL Django generated (good for Output 2):
 **Proses Pesanan** takes an order through Baru → Diproses → Dikemas → Dikirim → Selesai. **Proses Pembelian** takes a
 purchase through Dipesan → Dikirim → Selesai, also when goods arrive in parts. Stock is updated along the way, so the
 status can't be edited in the tables. Rules: [`.scratch/proses-pesanan/spec.md`](.scratch/proses-pesanan/spec.md).
+
+Orders in Baru can also be processed several at a time; orders without enough stock are skipped.
+
+## Saran Pembelian and Kartu Stok
+
+**Saran Pembelian** shows which SKUs to buy, how many, and the last supplier. **Kartu Stok** shows the history of one SKU and
+marks stock changes that nobody recorded. Both read a database view, so they add no tables to the ERD.
+Rules: [`.scratch/fitur-demo/spec.md`](.scratch/fitur-demo/spec.md). Presenting them: [`docs/demo-database.md`](docs/demo-database.md).
 
 ## ERD → ORM mapping
 

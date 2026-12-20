@@ -3,6 +3,8 @@
 Run:  python manage.py test
 """
 import re
+import threading
+from datetime import timedelta
 from io import StringIO
 from pathlib import Path
 from unittest import skipUnless
@@ -12,7 +14,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -32,8 +34,11 @@ def buka_kunci():
 
 
 def panel_urls():
-    """Every panel page: the dashboard, both flows, and each table's list/create/detail/update/delete."""
+    """Every panel page: the dashboard, both flows, the reports, and each table's list/create/detail/update/delete."""
     yield reverse("dashboard")
+    yield reverse("saran-pembelian")
+    yield reverse("kartu-stok")
+    yield reverse("kartu-stok-sku", args=[_pk_url(m.InventoryList.objects.first())])
     for alur in services.ALUR.values():
         yield reverse(alur.slug)
         yield reverse(f"{alur.slug}-aksi", args=[_pk_url(alur.model.objects.first()), next(iter(alur.aksi))])
@@ -99,6 +104,13 @@ class ErdTest(TestCase):
             self.assertEqual({r[0] for r in c.fetchall()}, {"inventory_list", "rak_sku", "riwayat_stok_sku"})
             c.execute("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND NOT rowsecurity"
                       " AND tablename <> 'django_migrations'")
+            self.assertEqual(c.fetchone()[0], 0)
+            c.execute("SELECT count(*) FROM pg_class WHERE relname IN ('v_saran_pembelian', 'v_kartu_stok')"
+                      " AND 'security_invoker=true' = ANY(reloptions)")
+            self.assertEqual(c.fetchone()[0], 2)
+            c.execute("SELECT count(*) FROM information_schema.role_table_grants"
+                      " WHERE table_name IN ('v_saran_pembelian', 'v_kartu_stok')"
+                      " AND grantee IN ('anon', 'authenticated')")  # these roles only exist on Supabase
             self.assertEqual(c.fetchone()[0], 0)
         g = m.Gudang.objects.create(nama_gudang="G", alamat="x")
         with self.assertRaises(IntegrityError), transaction.atomic():
@@ -406,6 +418,219 @@ class ProsesPesananTest(AlurTest):
         with self.assertRaises(CommandError):
             self.hitung_ulang("--simpan")
         self.assertEqual(self.stok(), (2, 0))
+
+
+class ProsesBanyakTest(AlurTest):
+    def pesanan(self, id_, jumlah, umur):
+        p = m.OutboundPesanan.objects.create(
+            nomorpesanan=id_, namatoko=m.TokoMarketplace.objects.first(), namapembeli="Uji",
+            waktupesanan=timezone.now() - timedelta(hours=umur))
+        m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id="UJI-A", jumlah=jumlah, hargasatuan=1,
+                                               productid=m.ProdukMarketplace.objects.first())
+
+    def kirim(self, *id_):
+        return self.client.post(reverse("proses-banyak"), {"pilih": id_}, follow=True)
+
+    def status(self, id_):
+        return m.OutboundPesanan.objects.get(pk=id_).statuspesanan
+
+    def test_refused_order_does_not_stop_the_rest(self):
+        self.pesanan("A-BARU", 4, umur=1)
+        self.pesanan("B/TERLAMA", 6, umur=3)
+        self.pesanan("C-TERLALU-BANYAK", 11, umur=2)
+        r = self.kirim("A-BARU", "B/TERLAMA", "C-TERLALU-BANYAK")
+        self.assertEqual([self.status(x) for x in ("A-BARU", "B/TERLAMA", "C-TERLALU-BANYAK")],
+                         ["Diproses", "Diproses", "Baru"])
+        self.assertContains(r, "2 pesanan sekarang berstatus Diproses")
+        self.assertContains(r, "C-TERLALU-BANYAK: Stok tidak cukup")
+        self.assertEqual(m.InventoryList.objects.get(pk="UJI-A").order_allocated, 10)
+
+    def test_the_older_order_gets_the_last_stock(self):
+        self.pesanan("A-BARU", 10, umur=1)
+        self.pesanan("B-LAMA", 10, umur=3)
+        self.kirim("A-BARU", "B-LAMA")
+        self.assertEqual((self.status("A-BARU"), self.status("B-LAMA")), ("Baru", "Diproses"))
+
+    def test_processed_order_and_empty_choice(self):
+        self.pesanan("A", 2, umur=1)
+        self.kirim("A")
+        self.assertContains(self.kirim("A"), "tidak bisa dilakukan")
+        self.assertEqual(m.InventoryList.objects.get(pk="UJI-A").order_allocated, 2)
+        self.assertContains(self.kirim(), "Pilih minimal satu pesanan")
+        self.assertEqual(self.client.get(reverse("proses-banyak")).status_code, 405)
+
+    def test_checkboxes_only_on_baru(self):
+        self.pesanan("A", 2, umur=1)
+        url = reverse("proses-pesanan")
+        self.assertContains(self.client.get(url, {"status": "Baru"}), 'name="pilih" value="A"')
+        self.assertNotContains(self.client.get(url, {"status": "Diproses"}), 'name="pilih"')
+
+
+class SaranPembelianTest(AlurTest):
+    """UJI-A has 10 available. Selling 30 in 30 days is one a day."""
+
+    def jual(self, jumlah, hari_lalu=1, status="Selesai"):
+        p = m.OutboundPesanan.objects.create(
+            nomorpesanan=f"S{m.OutboundPesanan.objects.count()}", namatoko=m.TokoMarketplace.objects.first(),
+            namapembeli="Uji", statuspesanan=status, waktupesanan=timezone.now() - timedelta(days=hari_lalu))
+        m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id="UJI-A", jumlah=jumlah, hargasatuan=1,
+                                               productid=m.ProdukMarketplace.objects.first())
+
+    def beli(self, jumlah, status="Dipesan", pemasok="P1", hari_lalu=1, gudang=None):
+        po = m.InboundPembelian.objects.create(
+            nomor_pembelian=f"PO{m.InboundPembelian.objects.count()}", gudang_tujuan=gudang or self.gudang,
+            pemasok=m.Pemasok.objects.get_or_create(pemasok=pemasok)[0], status=status,
+            waktu_dibuat=timezone.now() - timedelta(days=hari_lalu))
+        m.InboundDetailPembelian.objects.create(nomor_pembelian=po, nomor_sku_id="UJI-A", jumlah_pembelian=jumlah)
+
+    def saran(self):
+        return m.SaranPembelian.objects.get(pk="UJI-A")
+
+    def stok(self, **kw):
+        m.InventoryList.objects.filter(pk="UJI-A").update(**kw)
+
+    def test_amount(self):
+        self.jual(30)
+        s = self.saran()
+        self.assertEqual((s.terjual, s.posisi, s.titik_pesan, s.target, s.saran), (30, 10, 14, 44, 34))
+        self.assertContains(self.client.get(reverse("saran-pembelian")), "UJI-A")
+
+    def test_rounds_up(self):
+        self.jual(1)
+        self.stok(on_hand=0)
+        self.assertEqual((self.saran().titik_pesan, self.saran().saran), (1, 2))
+
+    def test_enough_stock_gives_zero(self):
+        self.jual(30)
+        self.stok(on_hand=15)
+        self.assertEqual(self.saran().saran, 0)
+        self.assertNotContains(self.client.get(reverse("saran-pembelian")), "UJI-A")
+
+    def test_old_and_cancelled_sales_do_not_count(self):
+        self.jual(30, hari_lalu=31)
+        self.jual(30, status="Dibatalkan")
+        self.assertEqual((self.saran().terjual, self.saran().saran), (0, 0))
+
+    def test_goods_already_bought_count(self):
+        self.jual(30)
+        self.beli(3)
+        self.beli(50, status="Dibatalkan")
+        self.beli(50, gudang=m.Gudang.objects.exclude(pk="Uji").first())
+        self.stok(on_the_way=1)
+        s = self.saran()
+        self.assertEqual((s.dipesan, s.posisi, s.saran), (3, 14, 30))
+        self.beli(1)
+        self.assertEqual(self.saran().saran, 0)
+
+    def test_waiting_orders_use_up_stock(self):
+        self.jual(12, status="Baru")
+        self.assertEqual((self.saran().menunggu, self.saran().posisi), (12, -2))
+
+    def test_stock_alert_without_sales(self):
+        self.stok(stock_alert=25)
+        self.assertEqual(self.saran().saran, 15)
+
+    def test_unsold_sku_is_left_out(self):
+        self.stok(stock_alert=25, sales_status="Tidak Dijual")
+        self.assertFalse(m.SaranPembelian.objects.filter(pk="UJI-A").exists())
+
+    def test_latest_supplier(self):
+        self.assertIsNone(self.saran().pemasok)
+        self.beli(1, pemasok="Lama", hari_lalu=9)
+        self.beli(1, pemasok="Baru", hari_lalu=5)
+        self.beli(1, pemasok="Batal", hari_lalu=1, status="Dibatalkan")
+        self.assertEqual(self.saran().pemasok, "Baru")
+
+
+class KartuStokTest(AlurTest):
+    def catat(self, nodaftar, awal, perubahan):
+        s, _ = m.RiwayatStokSku.objects.get_or_create(
+            nomor_sku="UJI-A", defaults={"gudang": self.gudang, "nomorrak": "U-1", "judul_sku": "x"})
+        h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar,
+                                                    nama_toko_marketplace=m.TokoMarketplace.objects.first())
+        m.RiwayatStokDetail.objects.create(nodaftar=h, nomor_sku=s, stok_awal=awal, perubahan=perubahan)
+
+    def test_gap_between_lines_and_after_the_last(self):
+        self.catat("X-9998", 20, -5)
+        self.catat("X-9999", 15, -5)
+        self.catat("X-10000", 17, -3)  # 10 -> 17; also checks that 10000 comes after 9999
+        self.assertEqual(list(m.KartuStok.objects.filter(nomor_sku="UJI-A").order_by("urutan")
+                              .values_list("nodaftar", "stok_sebelumnya", "selisih")),
+                         [("X-10000", 10, 7), ("X-9999", 15, 0), ("X-9998", None, 0)])
+        kartu, _ = services.kartu_stok("UJI-A")
+        self.assertEqual((kartu.entri, kartu.celah, kartu.belum_tercatat), (3, 1, -4))  # 14 -> On Hand 10
+        r = self.client.get(reverse("kartu-stok-sku", args=["UJI-A"]))
+        self.assertContains(r, "Selisih +7")
+        self.assertContains(r, "Selisih -4")
+
+    def test_sku_without_history(self):
+        kartu, baris = services.kartu_stok("UJI-B")
+        self.assertEqual((kartu.entri, kartu.celah, kartu.belum_tercatat, len(baris)), (0, 0, 0, 0))
+        self.assertEqual(self.client.get(reverse("kartu-stok-sku", args=["TIDAK-ADA"])).status_code, 404)
+
+    def test_seed_has_no_gaps(self):
+        self.assertFalse(m.KartuStok.objects.exclude(selisih=0).exists())
+
+    def test_list_search(self):
+        r = self.client.get(reverse("kartu-stok"), {"q": "uji-a"})
+        self.assertContains(r, "UJI-A")
+        self.assertNotContains(r, "UJI-B")
+
+
+class SiapkanDemoTest(TestCase):
+    """The numbers here are the ones in docs/demo-database.md."""
+
+    def jumlah(self):
+        return {slug: model.objects.count() for slug, (model, _) in TABLES.items()}
+
+    def demo(self, *args):
+        call_command("siapkan_demo", *args, stdout=StringIO())
+
+    def test_numbers_reset_and_removal(self):
+        call_command("seed", stdout=StringIO())
+        semula = self.jumlah()
+        for _ in range(2):  # the second run resets
+            self.demo()
+            s = m.SaranPembelian.objects.get(pk="DEMO-SARAN")
+            self.assertEqual((s.terjual, s.available, s.on_the_way, s.dipesan, s.posisi, s.titik_pesan, s.target,
+                              s.saran, s.pemasok), (30, 12, 8, 3, 23, 24, 54, 31, "Pemasok Demo"))
+            kartu, baris = services.kartu_stok("DEMO-KARTU")
+            self.assertEqual((kartu.on_hand, kartu.celah, kartu.belum_tercatat), (68, 1, 0))
+            self.assertEqual([b.selisih for b in baris], [20, 0, 0])
+            berhasil, ditolak = services.proses_banyak([f"DEMO-M{n:02}" for n in range(1, 11)])
+            self.assertEqual((berhasil, [x for x, _ in ditolak]),
+                             ([f"DEMO-M{n:02}" for n in range(1, 8)], ["DEMO-M08", "DEMO-M09", "DEMO-M10"]))
+        self.demo("--hapus")
+        self.assertEqual(self.jumlah(), semula)
+
+
+@skipUnless(connection.vendor == "postgresql", "SQLite has no row locks")
+class RebutanStokTest(TransactionTestCase):
+    def test_only_one_of_two_simultaneous_orders_gets_the_last_unit(self):
+        call_command("siapkan_demo", stdout=StringIO())
+        hasil, mulai = {}, threading.Barrier(3)
+
+        def jalankan(id_):
+            try:
+                mulai.wait()
+                hasil[id_] = services.proses(id_)
+            except services.AksiDitolak as e:
+                hasil[id_] = str(e)
+            finally:
+                connection.close()
+
+        utas = [threading.Thread(target=jalankan, args=[x]) for x in ("DEMO-A", "DEMO-B")]
+        with transaction.atomic():  # hold the row, as in the demo, so both really wait for it
+            m.InventoryList.objects.select_for_update().get(pk="DEMO-REBUTAN")
+            for t in utas:
+                t.start()
+            mulai.wait()
+            utas[0].join(1)
+            self.assertEqual(hasil, {})
+        for t in utas:
+            t.join(10)
+        self.assertEqual(sorted(x.startswith("Stok tidak cukup") for x in hasil.values()), [False, True])
+        self.assertEqual(m.InventoryList.objects.get(pk="DEMO-REBUTAN").order_allocated, 1)
 
 
 class ProsesPembelianTest(AlurTest):

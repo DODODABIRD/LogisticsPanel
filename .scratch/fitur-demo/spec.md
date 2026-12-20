@@ -1,6 +1,6 @@
 # Spec: Saran Pembelian, Kartu Stok and bulk Proses Pesanan
 
-Status: ready-for-agent
+Status: ready-for-human (the code is done; the 14 and 30 day periods need confirming)
 
 Three features for the Database Technology demo that staff can also use. `docs/erd/erd.mmd` and its 17 tables don't change. The demo script is [`docs/demo-database.md`](../../docs/demo-database.md).
 

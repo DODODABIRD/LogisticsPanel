@@ -62,6 +62,13 @@ _Avoid_: Inbound item
 **Detail Pembelian**:
 One **Produk Pembelian** line of a **Pembelian**: units bought, units that arrived (Jumlah Penerimaan) and units accepted into stock (Jumlah Diterima). The difference between the last two is damaged goods.
 
+**Saran Pembelian**:
+How many units of a SKU to buy now, calculated from its sales and its **Posisi Stok**. Advice only; it creates no **Pembelian**.
+_Avoid_: Restock suggestion, auto order
+
+**Posisi Stok**:
+**Available** plus **On The Way** plus units in **Pembelian** that are still Dipesan, minus units in **Pesanan** that are still Baru.
+
 ### Selling
 
 **Toko Marketplace**:
@@ -93,3 +100,10 @@ One SKU line of that event: stock before, change, stock after.
 
 **Riwayat Stok SKU**:
 A SKU as the stock history knows it, with its shelf and title at the last change.
+
+**Kartu Stok**:
+The stock history of one SKU in order, with every **Selisih**.
+
+**Selisih**:
+Units that changed between two history entries, or since the last one, without an entry of their own.
+_Avoid_: Error, loss (the cause isn't known)

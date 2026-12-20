@@ -10,10 +10,17 @@
   {% if q %}<a href="?status={{ status|urlencode }}">Reset</a>{% endif %}
   <span class="muted">{{ page.paginator.count }} {{ alur.nama|lower }}</span>
 </div>
+{% if pilih_banyak %}
+<form id="banyak" method="post" action="{% url 'proses-banyak' %}" class="toolbar">
+  {% csrf_token %}<button class="btn primary">Proses yang dipilih</button>
+  <span class="muted">Pesanan terlama diproses dulu. Yang stoknya kurang dilewati.</span>
+</form>
+{% endif %}
 <table>
-  <tr>{% for j in alur.judul %}<th>{{ j }}</th>{% endfor %}<th>Aksi</th></tr>
+  <tr>{% if pilih_banyak %}<th><input type="checkbox" aria-label="Pilih semua" onchange="document.querySelectorAll('[name=pilih]').forEach(c => c.checked = this.checked)"></th>{% endif %}{% for j in alur.judul %}<th>{{ j }}</th>{% endfor %}<th>Aksi</th></tr>
   {% for pk, p in rows %}
   <tr>
+    {% if pilih_banyak %}<td><input type="checkbox" form="banyak" name="pilih" value="{{ p.id }}" aria-label="Pilih {{ p.id }}"></td>{% endif %}
     {% for s in p.sel %}<td>{% if forloop.first %}<a href="{% url 'detail' alur.tabel pk %}">{{ s }}</a>{% else %}{{ s }}{% endif %}</td>{% endfor %}
     <td style="white-space:nowrap">{% for a in p.aksi %}<a class="btn{% if not a.bahaya %} primary{% endif %}" href="{% url url_aksi pk a.kode %}">{{ a.label }}</a> {% empty %}<span class="muted">-</span>{% endfor %}</td>
   </tr>

@@ -430,3 +430,49 @@ class RiwayatStokDetail(models.Model):
 
     def __str__(self):
         return f"{self.nodaftar_id} / {self.nomor_sku_id}"
+
+
+# ---------- Views (read only) ----------
+# Calculated by the database from the tables above; migration 0006 holds the SQL.
+# They are not ERD tables, so they are not in registry.TABLES.
+
+class SaranPembelian(models.Model):
+    """One SKU with how many units to buy. Rules: .scratch/fitur-demo/spec.md"""
+    sku = models.OneToOneField(InventoryList, models.DO_NOTHING, primary_key=True, db_column="sku", related_name="+")
+    available = models.IntegerField()
+    on_the_way = models.IntegerField()
+    dipesan = models.IntegerField()       # bought, not shipped yet
+    menunggu = models.IntegerField()      # in orders that are still Baru
+    terjual = models.IntegerField()       # last 30 days
+    stock_alert = models.IntegerField()
+    posisi = models.IntegerField()
+    titik_pesan = models.IntegerField()
+    target = models.IntegerField()
+    saran = models.IntegerField()
+    pemasok = models.CharField(max_length=100, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "v_saran_pembelian"
+
+
+class KartuStok(models.Model):
+    """One stock history line, compared with the line before it of the same SKU."""
+    pk = models.CompositePrimaryKey("nodaftar", "nomor_sku")
+    nodaftar = models.CharField(max_length=50)
+    nomor_sku = models.CharField(max_length=100)
+    waktu = models.DateTimeField()
+    jenis = models.CharField(max_length=30)
+    toko = models.CharField(max_length=100)
+    nopaket = models.CharField(max_length=50)
+    akun = models.CharField(max_length=150)
+    stok_awal = models.IntegerField()
+    perubahan = models.IntegerField()
+    stokbaru = models.IntegerField()
+    stok_sebelumnya = models.IntegerField(null=True)  # empty on the first line
+    selisih = models.IntegerField()       # units that changed in between without a history line
+    urutan = models.IntegerField()        # 1 = newest
+
+    class Meta:
+        managed = False
+        db_table = "v_kartu_stok"

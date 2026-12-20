@@ -1,0 +1,25 @@
+{% extends "logistik/base.html" %}
+{% block title %}Kartu Stok{% endblock %}
+{% block content %}
+<h1>Kartu Stok</h1>
+<div class="toolbar">
+  <form method="get"><input name="q" value="{{ q }}" placeholder="Cari SKU..." aria-label="Cari SKU"><button class="btn">Cari</button></form>
+  {% if q %}<a href="?">Reset</a>{% endif %}
+  <span class="muted">{{ page.paginator.count }} SKU</span>
+</div>
+<table>
+  <tr><th>SKU</th><th>Judul</th><th>On Hand</th><th>Catatan riwayat</th><th>Selisih di riwayat</th><th>Belum tercatat</th></tr>
+  {% for pk, k in rows %}
+  <tr><td><a href="{% url 'kartu-stok-sku' pk %}">{{ k.sku }}</a></td><td>{{ k.judul }}</td><td>{{ k.on_hand }}</td><td>{{ k.entri }}</td>
+      <td>{% if k.celah %}<strong style="color:var(--danger)">{{ k.celah }} kali</strong>{% else %}-{% endif %}</td>
+      <td>{% if k.belum_tercatat %}<strong style="color:var(--danger)">{{ k.belum_tercatat|stringformat:"+d" }}</strong>{% else %}-{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="6" class="muted">Tidak ada SKU.</td></tr>{% endfor %}
+</table>
+{% if page.paginator.num_pages > 1 %}
+<div class="pager">
+  {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}&q={{ q|urlencode }}">‹ Sebelumnya</a>{% endif %}
+  <span class="muted">Halaman {{ page.number }} / {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}&q={{ q|urlencode }}">Berikutnya ›</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -91,6 +91,9 @@ Changing the schema later: edit `models.py`, run `makemigrations` and `migrate` 
 
 New tables need Row Level Security too: copy the `khusus_postgres` step from migration `0005` into the new migration.
 
+Migration `0006` creates two views on top of the tables. PostgreSQL refuses to change or remove a column a view uses, so a
+migration that does that must drop the views first and create them again afterwards (reuse `hapus_view` and `buat_view` from `0006`).
+
 ### One-time switch to the 17-table ERD
 
 Migration `0004` **deletes the old 12 tables and their data**. Logins are kept. Do this once:

@@ -1,7 +1,8 @@
 """CRUD screens for every table, built once and reused through registry.TABLES.
 
 Every read and write goes through the Django ORM (Model.objects..., form.save(),
-obj.delete()); there is no raw SQL anywhere in the app.
+obj.delete()). The only SQL written by hand is in the migrations: two views and some
+PostgreSQL-only constraints and security. The views are read through the ORM too.
 """
 from django.contrib import messages
 from django.db import models, transaction
@@ -10,6 +11,7 @@ from django.forms import modelform_factory
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.core.paginator import Paginator
+from django.views.decorators.http import require_POST
 from django.urls import reverse
 from decimal import Decimal
 from urllib.parse import urlencode
@@ -306,6 +308,44 @@ def proses_list_view(request, alur):
     return render(request, "logistik/proses_list.html", {
         "slug": alur.slug, "alur": alur, "url_aksi": f"{alur.slug}-aksi", "tabs": tabs, "status": status, "q": q,
         "page": page, "rows": [(_kode(p.id), p) for p in page],
+        "pilih_banyak": alur is services.PESANAN and status == "Baru" and len(page) > 0,
+    })
+
+
+@require_POST
+def proses_banyak_view(request):
+    pilihan = request.POST.getlist("pilih")
+    berhasil, ditolak = services.proses_banyak(pilihan, akun=request.user.get_username())
+    if not pilihan:
+        messages.error(request, "Pilih minimal satu pesanan.")
+    if berhasil:
+        messages.success(request, f"{len(berhasil)} pesanan sekarang berstatus Diproses.")
+    for id_, alasan in ditolak:
+        messages.error(request, f"{id_}: {alasan}")
+    return redirect(_url_proses(services.PESANAN, "Baru"))
+
+
+def saran_pembelian_view(request):
+    return render(request, "logistik/saran_pembelian.html", {
+        "slug": "saran-pembelian", "rows": [(_kode(s.pk), s) for s in services.saran_pembelian()],
+    })
+
+
+def kartu_stok_list_view(request):
+    q = request.GET.get("q", "").strip()
+    page = services.daftar_kartu(q, request.GET.get("page"))
+    return render(request, "logistik/kartu_stok_list.html", {
+        "slug": "kartu-stok", "q": q, "page": page, "rows": [(_kode(k.sku), k) for k in page],
+    })
+
+
+def kartu_stok_view(request, pk):
+    hasil = services.kartu_stok(_dekode(pk), request.GET.get("page"))
+    if hasil is None:
+        raise Http404("SKU tidak ditemukan")
+    kartu, page = hasil
+    return render(request, "logistik/kartu_stok.html", {
+        "slug": "kartu-stok", "k": kartu, "page": page, "pk_url": pk,
     })
 
 
