@@ -290,6 +290,116 @@ class AlurTest(TestCase):
         return self.client.post(reverse(f"{alur}-aksi", args=[_kode(id_), aksi]), data, follow=True)
 
 
+class DashboardTest(AlurTest):
+    """Pipeline, Perlu tindakan, low stock and filters of the dashboard."""
+
+    def pesanan(self, id_, status="Baru", hari_lalu=0, sku="UJI-A", toko=None):
+        p = m.OutboundPesanan.objects.create(
+            nomorpesanan=id_, namatoko=toko or m.TokoMarketplace.objects.first(), namapembeli="Uji",
+            statuspesanan=status, waktupesanan=timezone.now() - timedelta(days=hari_lalu))
+        m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id=sku, jumlah=1, hargasatuan=1,
+                                               productid=m.ProdukMarketplace.objects.first())
+
+    def buka(self, **q):
+        return self.client.get(reverse("dashboard"), q)
+
+    def test_pipeline_links_every_status_in_flow_order(self):
+        self.pesanan("D1", "Diproses")
+        r = self.buka()
+        self.assertEqual([s for s, *_ in r.context["pipeline"]], [s for s, _ in m.OutboundPesanan.STATUS])
+        for s, _ in m.OutboundPesanan.STATUS:
+            self.assertContains(r, f'href="{reverse("proses-pesanan")}?status={quote(s)}"'.replace("%20", "+"))
+        self.assertContains(r, "Lihat denah")
+        self.assertNotContains(r, "↗")
+
+    def test_perlu_tindakan_lines(self):
+        self.pesanan("D1", "Baru", hari_lalu=3)
+        self.pesanan("D2", "Baru")
+        self.pesanan("D3", "Diproses")
+        t = services.perlu_tindakan(gudang="Uji")
+        self.assertEqual(t[0].teks, "2 pesanan Baru menunggu diproses, tertua 3 hari")
+        self.assertEqual(t[1].teks, "1 pesanan Diproses belum dikemas, tertua hari ini")
+        self.pesanan("D4", "Menunggu Pickup")
+        m.InventoryList.objects.filter(pk="UJI-A").update(stock_alert=25)  # a third line: SKU perlu dibeli
+        t = services.perlu_tindakan(gudang="Uji")
+        self.assertEqual(len(t), 3)  # capped: Menunggu Pickup gives way to the more urgent lines
+        self.assertNotIn("Menunggu Pickup", [x.tujuan for x in t])
+        self.assertContains(self.buka(), "tertua 3 hari")
+
+    def test_nothing_to_do(self):
+        m.OutboundPesanan.objects.all().delete()
+        m.InventoryList.objects.update(stock_alert=0)
+        self.assertEqual(services.perlu_tindakan(), [])
+        self.assertContains(self.buka(), "Semua beres.")
+
+    def test_low_stock_uses_saran_pembelian_not_stock_alert_zero(self):
+        # Stock Alert 0 and nothing available, but no sales: Saran Pembelian lists nothing.
+        m.InventoryList.objects.filter(pk="UJI-B").update(on_hand=0)
+        self.assertFalse(services.saran_pembelian().filter(pk="UJI-B").exists())
+        self.assertNotContains(self.buka(), "UJI-B")
+        # A real alert shows up with its reason, the buy link and the history link.
+        m.InventoryList.objects.filter(pk="UJI-A").update(stock_alert=25)
+        r = self.buka()
+        self.assertContains(r, "Tersisa 10, batas minimum 25")
+        self.assertContains(r, reverse("kartu-stok-sku", args=["UJI-A"]))
+        self.assertContains(r, "gudang_tujuan=Uji")
+        self.assertEqual([x["s"].sku for x in self.buka(gudang="Uji").context["stok_menipis"]], ["UJI-A"])
+        self.assertContains(r, "Perlu tindakan")
+        self.assertTrue(any(t.tujuan == "saran" for t in services.perlu_tindakan(gudang="Uji")))
+
+    def test_out_of_stock_reason(self):
+        m.InventoryList.objects.filter(pk="UJI-A").update(on_hand=0, stock_alert=5)
+        r = self.buka()
+        self.assertEqual(r.context["stok_menipis"][0]["s"].alasan, "Habis")
+        self.assertContains(r, 'class="qty-low"')
+
+    def test_filters(self):
+        toko = list(m.TokoMarketplace.objects.order_by("pk")[:2])
+        self.pesanan("F1", "Baru", toko=toko[0])
+        self.pesanan("F2", "Baru", toko=toko[1])
+        self.assertEqual(dict(services.pipeline_pesanan(toko=toko[0].pk))["Baru"], 1)
+        self.assertEqual(dict(services.pipeline_pesanan(gudang="Uji"))["Baru"], 2)
+        self.assertEqual(dict(services.pipeline_pesanan(gudang=self.gudang.pk, toko="tidak ada"))["Baru"], 0)
+        r = self.buka(toko=toko[0].pk)
+        self.assertEqual([o.id for _, o in r.context["pesanan_terbaru"]], ["F1"])
+        # An unknown value is ignored instead of hiding everything.
+        self.assertEqual(self.buka(gudang="Tidak ada").context["gudang"], "")
+        m.InventoryList.objects.filter(pk="UJI-A").update(stock_alert=25)
+        self.assertEqual(len(self.buka(gudang="Uji").context["stok_menipis"]), 1)
+        self.assertEqual(self.buka(gudang=m.Gudang.objects.exclude(pk="Uji").first().pk).context["stok_menipis"], [])
+
+    def test_order_number_with_slash(self):
+        self.pesanan("INV/2026/DASH", "Baru")
+        r = self.buka()
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, reverse("detail", args=["pesanan", _kode("INV/2026/DASH")]))
+
+    def test_recent_orders_columns(self):
+        self.pesanan("R1", "Selesai")
+        r = self.buka()
+        self.assertContains(r, 'data-status="Selesai"')
+        self.assertContains(r, "Hari ini")
+        self.assertContains(r, "Lihat semua pesanan")
+
+    def test_proses_list_lands_on_first_tab_with_work(self):
+        self.pesanan("L1", "Diproses")
+        r = self.client.get(reverse("proses-pesanan"))
+        self.assertEqual(r.context["status"], "Diproses")
+        self.assertEqual(self.client.get(reverse("proses-pesanan"), {"status": "Baru"}).context["status"], "Baru")
+        # No work anywhere: the first tab.
+        m.OutboundPesanan.objects.all().delete()
+        self.assertEqual(self.client.get(reverse("proses-pesanan")).context["status"], "Baru")
+        self.pesanan("L2", "Selesai")  # finished orders are not work
+        self.assertEqual(self.client.get(reverse("proses-pesanan")).context["status"], "Baru")
+        # Purchases work the same way.
+        m.InboundDetailPembelian.objects.all().delete()
+        m.InboundPembelian.objects.all().delete()
+        self.assertEqual(self.client.get(reverse("proses-pembelian")).context["status"], "Dipesan")
+        m.InboundPembelian.objects.create(nomor_pembelian="PX", gudang_tujuan=self.gudang,
+                                          pemasok=m.Pemasok.objects.get_or_create(pemasok="P1")[0], status="Dikirim")
+        self.assertEqual(self.client.get(reverse("proses-pembelian")).context["status"], "Dikirim")
+
+
 class ProsesPesananTest(AlurTest):
     ID = "INV/2026/UJI"  # Tokopedia invoice numbers have slashes
 

@@ -372,6 +372,130 @@ def saran_pembelian():
             .order_by(models.F("pemasok").asc(nulls_last=True), "-saran", "pk"))
 
 
+# ---------- dashboard (read only) ----------
+
+# The order flow without the dead end, then the dead end set apart.
+TAHAP_AKTIF = ("Baru", "Diproses", "Menunggu Pickup")  # staff still has to act
+
+
+def _pesanan_saring(gudang="", toko=""):
+    """Orders, optionally only those of one shop or holding stock of one warehouse."""
+    qs = m.OutboundPesanan.objects.all()
+    if toko:
+        qs = qs.filter(namatoko_id=toko)
+    if gudang:
+        qs = qs.filter(pk__in=m.OutboundDetailPesanan.objects.filter(skugudang__warehouse_id=gudang)
+                       .values("nomorpesanan_id"))
+    return qs
+
+
+def pilihan_filter():
+    """([warehouse names], [shop names]) for the dashboard filter."""
+    return (list(m.Gudang.objects.order_by("pk").values_list("pk", flat=True)),
+            list(m.TokoMarketplace.objects.order_by("pk").values_list("pk", flat=True)))
+
+
+def pipeline_pesanan(gudang="", toko=""):
+    """[(status, count)] in flow order, with Dibatalkan last."""
+    ada = {r["statuspesanan"]: r["n"] for r in
+           _pesanan_saring(gudang, toko).order_by().values("statuspesanan").annotate(n=Count("pk"))}
+    return [(s, ada.get(s, 0)) for s, _ in m.OutboundPesanan.STATUS]
+
+
+def _hari(waktu):
+    return max((timezone.localdate() - timezone.localtime(waktu).date()).days, 0)
+
+
+def _teks_hari(n):
+    return "hari ini" if n == 0 else f"{n} hari"
+
+
+@dataclass
+class SaranBaris:
+    sku: str
+    on_hand: int
+    order_allocated: int
+    tersedia: int
+    stock_alert: int
+    on_the_way: int
+    saran: int
+    pemasok: str
+    gudang: str
+    alasan: str
+    kritis: bool    # nothing left to sell
+
+
+def _alasan(s):
+    inv = s.sku
+    if s.available <= 0:
+        return "Habis"
+    if s.available <= s.stock_alert:
+        return f"Tersisa {s.available}, batas minimum {s.stock_alert}"
+    # The rule that listed it (v_saran_pembelian): posisi <= titik_pesan (14 days of sales + Stock Alert).
+    return f"Posisi stok {s.posisi}, perlu {s.titik_pesan} untuk 14 hari"
+
+
+def saran_dashboard(gudang=""):
+    """Everything on the Saran Pembelian page (same source), optionally of one warehouse; most units first."""
+    qs = saran_pembelian()
+    if gudang:
+        qs = qs.filter(sku__warehouse_id=gudang)
+    return [SaranBaris(s.pk, s.sku.on_hand, s.sku.order_allocated, s.available, s.stock_alert, s.on_the_way,
+                       s.saran, s.pemasok or "", s.sku.warehouse_id, _alasan(s), s.available <= 0)
+            for s in sorted(qs, key=lambda s: -s.saran)]
+
+
+@dataclass
+class Tindakan:
+    teks: str
+    tujuan: str     # an order status (a tab of Proses Pesanan) or "saran"
+
+
+def perlu_tindakan(gudang="", toko="", jumlah_saran=None):
+    """At most three short lines on what staff should do now, most urgent first."""
+    qs = _pesanan_saring(gudang, toko)
+    if jumlah_saran is None:
+        jumlah_saran = len(saran_dashboard(gudang))
+    baris = {}
+    for status, kalimat in (("Baru", "menunggu diproses"), ("Diproses", "belum dikemas"),
+                            ("Menunggu Pickup", "belum dikirim")):
+        n, tertua = qs.filter(statuspesanan=status).aggregate(n=Count("pk"), t=models.Min("waktupesanan")).values()
+        if n:
+            baris[status] = Tindakan(f"{n} pesanan {status} {kalimat}, tertua {_teks_hari(_hari(tertua))}", status)
+    hasil = [baris[s] for s in ("Baru", "Diproses") if s in baris]
+    if jumlah_saran:
+        hasil.append(Tindakan(f"{jumlah_saran} SKU perlu dibeli", "saran"))
+    if "Menunggu Pickup" in baris and len(hasil) < 3:
+        hasil.insert(len(hasil) - (1 if jumlah_saran else 0), baris["Menunggu Pickup"])
+    return hasil
+
+
+@dataclass
+class PesananRingkas:
+    id: str
+    toko: str
+    pembeli: str
+    waktu: str
+    status: str
+
+
+def _waktu_ringkas(waktu):
+    w = timezone.localtime(waktu)
+    selisih = (timezone.localdate() - w.date()).days
+    jam = w.strftime("%H.%M")
+    if selisih == 0:
+        return f"Hari ini {jam}"
+    if selisih == 1:
+        return f"Kemarin {jam}"
+    return f"{w:%d/%m} {jam}"
+
+
+def pesanan_terbaru(toko="", gudang="", n=8):
+    qs = _pesanan_saring(gudang, toko).select_related("namatoko")[:n]
+    return [PesananRingkas(o.pk, str(o.namatoko), o.namapembeli, _waktu_ringkas(o.waktupesanan), o.statuspesanan)
+            for o in qs]
+
+
 @dataclass
 class RingkasanKartu:
     sku: str

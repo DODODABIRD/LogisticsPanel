@@ -141,7 +141,7 @@
   </div>
   <div class="toolbar" style="margin-bottom:0;">
     {% if rute %}<a class="btn" href="?gudang={{ d.gudang|urlencode }}&metrik={{ metrik }}">Tutup rute</a>
-    {% else %}<a class="btn primary" href="?gudang={{ d.gudang|urlencode }}&rute=1">Rute ambil barang ↗</a>{% endif %}
+    {% else %}<a class="btn primary" href="?gudang={{ d.gudang|urlencode }}&rute=1">Rute ambil barang →</a>{% endif %}
   </div>
 </div>
 
@@ -306,7 +306,7 @@ Lorong dilewati bergantian arah (zig-zag) supaya tidak ada lorong yang dilalui d
               ? [el("span", {title: saatItu()}, "On Hand saat itu ", el("b", {text: stokSaatItu(b.sku)}))] : [])),
           el("div", {style: "margin-top:6px;display:flex;gap:8px;align-items:center;"},
             el("span", {class: "pill " + b.status, text: LABEL[b.status]}),
-            el("a", {href: b.kartu, style: "font-size:12px;", text: "Kartu Stok ↗"})));
+            el("a", {href: b.kartu, style: "font-size:12px;", text: "Kartu Stok →"})));
       } else {
         info.append(el("span", {class: "pill cadangan", text: "Lokasi tambahan (Rak SKU)"}));
       }

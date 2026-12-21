@@ -1,15 +1,72 @@
 {% extends "logistik/base.html" %}
 {% block title %}Dashboard{% endblock %}
+{% block head %}
+<style>
+  .head-meta { margin: 4px 0 0; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }  /* the 6 count cards fit one row */
+  .head-side { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: flex-end; }
+  .head-links { display: flex; gap: 14px; flex-wrap: wrap; font-weight: 600; }
+  .filter-form { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0; }
+  .filter-form select { width: auto; min-width: 0; max-width: 180px; padding: 5px 8px; }
+  .filter-form label { font-size: 12.5px; color: var(--muted); }
+
+  .pipeline { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .pipeline li { flex: 1 1 120px; min-width: 0; }
+  .pipeline li.apart { flex: 0 1 120px; margin-left: auto; }
+  .pipeline a {
+    display: flex; flex-direction: column; gap: 2px; height: 100%; padding: 10px 12px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; text-decoration: none;
+    color: var(--muted);
+  }
+  .pipeline a:hover, .pipeline a:focus-visible { border-color: var(--line-strong); }
+  .pipeline .n { font-family: var(--font-mono); font-size: 22px; font-weight: 700; line-height: 1.1; }
+  .pipeline .l { font-size: 12.5px; }
+  .pipeline a.aktif { border-color: var(--ink); color: var(--ink); }
+  .pipeline a.aktif .n { color: var(--ink); }
+  .pipeline li.apart a { border-style: dashed; }
+
+  .perlu-tindakan { list-style: none; margin: 0 0 8px; padding: 0; }
+  .perlu-tindakan li { padding: 7px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+  .perlu-tindakan li:last-child { border-bottom: none; }
+  .perlu-tindakan a.go { font-weight: 600; white-space: nowrap; }
+
+  .nowrap { white-space: nowrap; }
+  .row-actions { white-space: nowrap; display: flex; gap: 12px; }
+  .more-link { margin: 8px 0 0; font-weight: 600; }
+  .section-note { margin: -6px 0 10px; }
+  .catatan-kaki { margin-top: 14px; }
+  .catatan-saring { margin: 0 0 8px; }
+  @media (max-width: 600px) {
+    .col-pembeli { display: none; }
+    .head-side { justify-content: flex-start; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="eyebrow">Ringkasan Operasional</p>
+    <p class="eyebrow">{% now "l, j F Y" %}</p>
     <h1>Dashboard</h1>
+    <p class="muted head-meta">diperbarui {% now "H.i" %}</p>
   </div>
-  <div class="toolbar" style="margin-bottom:0;">
-    <a class="btn" href="{% url 'denah-gudang' %}">Denah Gudang ↗</a>
-    <a class="btn" href="{% url 'saran-pembelian' %}">Saran Pembelian ↗</a>
-    <a class="btn primary" href="{% url 'proses-pesanan' %}">Proses Pesanan ↗</a>
+  <div class="head-side">
+    <form class="filter-form" method="get" action="{% url 'dashboard' %}" aria-label="Saring dashboard">
+      <label for="f-gudang">Gudang</label>
+      <select id="f-gudang" name="gudang">
+        <option value="">Semua</option>
+        {% for g in daftar_gudang %}<option value="{{ g }}"{% if g == gudang %} selected{% endif %}>{{ g }}</option>{% endfor %}
+      </select>
+      <label for="f-toko">Toko</label>
+      <select id="f-toko" name="toko">
+        <option value="">Semua</option>
+        {% for t in daftar_toko %}<option value="{{ t }}"{% if t == toko %} selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select>
+      <button class="btn" type="submit">Terapkan</button>
+    </form>
+    <div class="head-links">
+      {% if ada_baru %}<a href="{{ url_baru }}">Proses {{ ada_baru }} pesanan →</a>{% endif %}
+      <a href="{% url 'denah-gudang' %}{% if gudang %}?gudang={{ gudang|urlencode }}{% endif %}">Lihat denah →</a>
+    </div>
   </div>
 </div>
 
@@ -30,33 +87,70 @@
 </details>
 {% endif %}
 
-<h2>Pesanan terbaru</h2>
+<h2 id="h-alur">Alur pesanan{% if gudang or toko %} <span class="muted">(disaring)</span>{% endif %}</h2>
+<ol class="pipeline" aria-labelledby="h-alur">
+  {% for status, n, url, aktif in pipeline %}
+  <li{% if status == "Dibatalkan" %} class="apart"{% endif %}>
+    <a href="{{ url }}"{% if aktif %} class="aktif"{% endif %}>
+      <span class="n">{{ n }}</span><span class="l">{{ status }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ol>
+{% if gudang or toko %}<p class="muted catatan-saring">Angka di atas disaring. Halaman Proses Pesanan selalu menampilkan semua gudang dan toko.</p>{% endif %}
+
+<h2 id="h-tindakan">Perlu tindakan</h2>
+{% if tindakan %}
+<ul class="perlu-tindakan" aria-labelledby="h-tindakan">
+  {% for teks, url in tindakan %}
+  <li><span>{{ teks }}</span><a class="go" href="{{ url }}">Buka<span class="visually-hidden">: {{ teks }}</span> →</a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">Semua beres.</p>
+{% endif %}
+
+<h2 id="h-terbaru">Pesanan terbaru</h2>
 <div class="table-wrap">
-<table>
-  <tr><th>Nomor Pesanan</th><th>Toko</th><th>Pembeli</th><th>Waktu</th><th>Status</th></tr>
-  {% for o, pk in pesanan_terbaru %}
-  <tr><td class="mono"><a href="{% url 'detail' 'pesanan' pk %}">{{ o }}</a></td><td>{{ o.namatoko }}</td>
-      <td>{{ o.namapembeli }}</td><td class="mono">{{ o.waktupesanan }}</td><td>{{ o.statuspesanan }}</td></tr>
+<table aria-labelledby="h-terbaru">
+  <thead>
+  <tr><th scope="col">Nomor Pesanan</th><th scope="col">Toko</th><th scope="col" class="col-pembeli">Pembeli</th><th scope="col">Waktu</th><th scope="col">Status</th></tr>
+  </thead>
+  <tbody>
+  {% for pk, o in pesanan_terbaru %}
+  <tr><td class="mono"><a href="{% url 'detail' 'pesanan' pk %}">{{ o.id }}</a></td><td>{{ o.toko }}</td>
+      <td class="col-pembeli">{{ o.pembeli }}</td><td class="mono nowrap">{{ o.waktu }}</td>
+      <td><span class="status-badge" data-status="{{ o.status }}">{{ o.status }}</span></td></tr>
   {% empty %}<tr><td colspan="5" class="muted">Belum ada pesanan.</td></tr>{% endfor %}
+  </tbody>
 </table>
 </div>
+<p class="more-link"><a href="{% url 'list' 'pesanan' %}">Lihat semua pesanan →</a></p>
 
-<h2>Pesanan per status</h2>
+<h2 id="h-stok">Stok menipis</h2>
+<p class="muted section-note">Sumbernya sama dengan halaman Saran Pembelian: SKU yang stoknya diperkirakan tidak cukup untuk penjualan berikutnya.</p>
 <div class="table-wrap">
-<table>
-  <tr><th>Status</th><th>Jumlah</th></tr>
-  {% for status, n in pesanan_per_status %}<tr><td>{{ status }}</td><td class="mono"><strong>{{ n }}</strong></td></tr>{% endfor %}
+<table aria-labelledby="h-stok">
+  <thead>
+  <tr><th scope="col">SKU</th><th scope="col">Alasan</th>
+      <th scope="col" title="On Hand">Stok fisik</th><th scope="col" title="Order Allocated">Teralokasi</th>
+      <th scope="col" title="Available">Tersedia</th><th scope="col" title="Stock Alert">Batas minimum</th>
+      <th scope="col" title="On The Way">Dalam perjalanan</th><th scope="col">Saran beli</th><th scope="col">Aksi</th></tr>
+  </thead>
+  <tbody>
+  {% for r in stok_menipis %}
+  <tr><td class="mono"><a href="{{ r.url_sku }}">{{ r.s.sku }}</a></td><td>{{ r.s.alasan }}</td>
+      <td class="mono">{{ r.s.on_hand }}</td><td class="mono">{{ r.s.order_allocated }}</td>
+      <td class="mono">{% if r.s.kritis %}<span class="qty-low">{{ r.s.tersedia }}</span>{% else %}{{ r.s.tersedia }}{% endif %}</td>
+      <td class="mono">{{ r.s.stock_alert }}</td><td class="mono">{{ r.s.on_the_way }}</td>
+      <td class="mono"><strong>{{ r.s.saran }}</strong></td>
+      <td><span class="row-actions"><a href="{{ r.url_beli }}">Beli<span class="visually-hidden"> {{ r.s.sku }}</span></a><a href="{{ r.url_riwayat }}">Riwayat<span class="visually-hidden"> {{ r.s.sku }}</span></a></span></td></tr>
+  {% empty %}<tr><td colspan="9" class="muted">Semua stok aman.</td></tr>{% endfor %}
+  </tbody>
 </table>
 </div>
+<p class="more-link"><a href="{% url 'saran-pembelian' %}">Lihat semua saran{% if jumlah_saran > 8 %} ({{ jumlah_saran }}){% endif %} →</a></p>
 
-<h2>Stok menipis (Available ≤ Stock Alert)</h2>
-<div class="table-wrap">
-<table>
-  <tr><th>SKU</th><th>Gudang</th><th>On Hand</th><th>Allocated</th><th>Available</th><th>Stock Alert</th><th>On The Way</th></tr>
-  {% for i, pk in stok_menipis %}
-  <tr><td class="mono"><a href="{% url 'detail' 'inventory' pk %}">{{ i }}</a></td><td>{{ i.warehouse_id }}</td><td class="mono">{{ i.on_hand }}</td>
-      <td class="mono">{{ i.order_allocated }}</td><td class="mono"><strong style="color:var(--brand);">{{ i.available_for_warehouse }}</strong></td><td class="mono">{{ i.stock_alert }}</td><td class="mono">{{ i.on_the_way }}</td></tr>
-  {% empty %}<tr><td colspan="7" class="muted">Semua stok aman.</td></tr>{% endfor %}
-</table>
-</div>
+<p class="muted catatan-kaki">Alur pesanan: Baru → Diproses (stok dialokasikan) → Menunggu Pickup (dikemas) → Sudah Dikirim → Selesai; Dibatalkan melepas stok.<br>
+Perlu dibeli = posisi stok (tersedia + dalam perjalanan + sudah dipesan − menunggu di pesanan Baru) tidak lebih dari perkiraan penjualan 14 hari (dari penjualan 30 hari terakhir) ditambah batas minimum. Rinciannya ada di halaman Saran Pembelian.</p>
 {% endblock %}

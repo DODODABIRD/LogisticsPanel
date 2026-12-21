@@ -6,7 +6,7 @@ PostgreSQL-only constraints and security. The views are read through the ORM too
 """
 from django.contrib import messages
 from django.db import models, transaction
-from django.db.models import F, ProtectedError, Q
+from django.db.models import ProtectedError, Q
 from django.forms import modelform_factory
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -120,16 +120,41 @@ def dashboard(request):
               for slug, (model, _) in TABLES.items()]
     counts_utama = [c for c in counts if c[0] in UTAMA]
     counts_lain = [c for c in counts if c[0] not in UTAMA]
-    stok_menipis = (m.InventoryList.objects.filter(available_for_warehouse__lte=F("stock_alert"))
-                    .order_by("available_for_warehouse")[:10])
-    pesanan_terbaru = m.OutboundPesanan.objects.select_related("namatoko")[:8]
-    pesanan_per_status = services.jumlah_per_status(services.PESANAN)
+    daftar_gudang, daftar_toko = services.pilihan_filter()
+    gudang = request.GET.get("gudang", "")
+    toko = request.GET.get("toko", "")
+    gudang = gudang if gudang in daftar_gudang else ""
+    toko = toko if toko in daftar_toko else ""
+
+    pipeline = services.pipeline_pesanan(gudang, toko)
+    jumlah = dict(pipeline)
+    saran = services.saran_dashboard(gudang)
+    tujuan = {"saran": reverse("saran-pembelian")}
+    tindakan = [(t.teks, tujuan.get(t.tujuan) or _url_proses(services.PESANAN, t.tujuan))
+                for t in services.perlu_tindakan(gudang, toko, len(saran))]
+    stok_menipis = []
+    for s in saran[:8]:
+        # The create form accepts any field as GET prefill.
+        beli = {"gudang_tujuan": s.gudang, **({"pemasok": s.pemasok} if s.pemasok else {})}
+        stok_menipis.append({
+            "s": s, "url_sku": reverse("detail", args=["inventory", _kode(s.sku)]),
+            "url_beli": f"{reverse('create', args=['pembelian'])}?{urlencode(beli)}",
+            "url_riwayat": reverse("kartu-stok-sku", args=[_kode(s.sku)]),
+        })
     return render(request, "logistik/dashboard.html", {
         "counts_utama": counts_utama,
         "counts_lain": counts_lain,
-        "stok_menipis": [(i, _pk_url(i)) for i in stok_menipis],
-        "pesanan_terbaru": [(o, _pk_url(o)) for o in pesanan_terbaru],
-        "pesanan_per_status": pesanan_per_status,
+        "pipeline": [(s, n, _url_proses(services.PESANAN, s), s in services.TAHAP_AKTIF and n > 0)
+                     for s, n in pipeline],
+        "ada_baru": jumlah.get("Baru", 0),
+        "url_baru": _url_proses(services.PESANAN, "Baru"),
+        "tindakan": tindakan,
+        "stok_menipis": stok_menipis,
+        "jumlah_saran": len(saran),
+        # Escaped keys: an invoice number may hold a "/" (INV/2026/...).
+        "pesanan_terbaru": [(_kode(o.id), o) for o in services.pesanan_terbaru(toko, gudang)],
+        "daftar_gudang": daftar_gudang, "daftar_toko": daftar_toko,
+        "gudang": gudang, "toko": toko,
     })
 
 
@@ -306,7 +331,9 @@ def proses_list_view(request, alur):
     tabs = services.jumlah_per_status(alur)
     status = request.GET.get("status")
     if status not in dict(tabs):
-        status = tabs[0][0]
+        # No tab asked for: land on the first one where staff can still act (not Selesai or Dibatalkan).
+        bisa = {s for a in alur.aksi.values() for s in a.dari}
+        status = next((s for s, n in tabs if n and s in bisa), tabs[0][0])
     q = request.GET.get("q", "").strip()
     page = services.daftar(alur, status, q, request.GET.get("page"))
     return render(request, "logistik/proses_list.html", {

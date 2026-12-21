@@ -17,13 +17,13 @@
 </div>
 {% if rute_ambil %}
 <div class="toolbar card" style="padding:12px 16px;">
-  <a class="btn primary" href="{% url 'denah-gudang' %}?rute=1">Rute ambil barang di denah ↗</a>
+  <a class="btn primary" href="{% url 'denah-gudang' %}?rute=1">Rute ambil barang di denah →</a>
   <span class="muted">Urutan rak yang dilewati untuk mengambil semua barang pesanan Diproses.</span>
 </div>
 {% endif %}
 {% if pilih_banyak %}
 <form id="banyak" method="post" action="{% url 'proses-banyak' %}" class="toolbar card" style="padding:12px 16px;">
-  {% csrf_token %}<button class="btn primary">Proses yang dipilih ↗</button>
+  {% csrf_token %}<button class="btn primary">Proses yang dipilih</button>
   <span class="muted">Pesanan terlama diproses dulu. Yang stoknya kurang dilewati.</span>
 </form>
 {% endif %}

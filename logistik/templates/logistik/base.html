@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>document.documentElement.classList.add("js");</script>
 <title>{% block title %}JMK Logistics WMS{% endblock %} · JMK Logistics</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -82,13 +83,13 @@
   nav .brand .accent { color: var(--brand); }
   nav .wms-badge {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: .08em;
     text-transform: uppercase;
     padding: 2px 6px;
     background: var(--bg);
-    color: var(--muted);
+    color: var(--ink-soft);
     border: 1px solid var(--line);
   }
 
@@ -97,11 +98,11 @@
     flex: 1;
   }
   nav .group {
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: .08em;
-    color: #9CA3AF;
+    color: var(--muted);
     padding: 16px 10px 6px;
     display: flex;
     align-items: center;
@@ -115,6 +116,40 @@
     display: inline-block;
   }
   nav .group.primary-group::before { background: var(--brand); }
+  nav details.grup > summary {
+    cursor: pointer;
+    list-style: none;
+    border-radius: 2px;
+  }
+  nav details.grup > summary::-webkit-details-marker { display: none; }
+  nav details.grup > summary::after {
+    content: "+";
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+  nav details.grup[open] > summary::after { content: "\2212"; }
+  nav details.grup > summary:hover { color: var(--ink); }
+  nav .nav-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  nav .menu-toggle { display: none; }
+  .skip-link {
+    position: absolute;
+    left: 8px;
+    top: -60px;
+    z-index: 10000;
+    background: var(--ink);
+    color: #FFFFFF;
+    padding: 8px 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .skip-link:focus { top: 8px; }
+  a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--brand-hover);
+    outline-offset: 2px;
+  }
+  nav .nav-links a.active:focus-visible { outline-color: var(--ink); }
+  main:focus, main:focus-visible { outline: none; }
 
   nav .nav-links a {
     display: flex;
@@ -430,12 +465,11 @@
     color: inherit;
     border-top: 2px solid var(--ink);
     padding: 16px;
-    transition: border-color .12s, transform .12s;
+    transition: border-color .12s;
   }
-  .stat:hover {
+  .stat:hover, .stat:focus-visible {
     border-top-color: var(--brand);
     text-decoration: none;
-    transform: translateY(-1px);
   }
   .stat .n {
     font-family: var(--font-mono);
@@ -456,7 +490,7 @@
     cursor: pointer;
     font-size: 12px;
     font-weight: 600;
-    color: var(--brand);
+    color: var(--brand-hover);
     padding: 4px 0;
     width: fit-content;
   }
@@ -500,7 +534,31 @@
   }
   .field .thumb { margin-top: 8px; }
 
+  /* Order status label: text carries the meaning, tone is secondary. */
+  .status-badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    padding: 1px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 2px;
+    background: var(--card);
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .status-badge[data-status="Baru"] { background: #EFF6FF; border-color: #BFDBFE; color: #1E40AF; }
+  .status-badge[data-status="Diproses"] { background: #FFFBEB; border-color: #FCD34D; color: #78350F; }
+  .status-badge[data-status="Menunggu Pickup"] { background: #F5F3FF; border-color: #C4B5FD; color: #5B21B6; }
+  .status-badge[data-status="Sudah Dikirim"] { background: #F0FDFA; border-color: #99F6E4; color: #115E59; }
+  .status-badge[data-status="Selesai"] { background: #F0FDF4; border-color: #BBF7D0; color: #166534; }
+  .status-badge[data-status="Dibatalkan"] { background: var(--bg); border-color: var(--line-strong); color: var(--muted); text-decoration: line-through; }
+  /* Critical stock number: bold red plus a triangle so colour is not the only cue. */
+  .qty-low { font-weight: 700; color: var(--brand-hover); }
+  .qty-low::before { content: "\25BC\00a0"; font-size: .8em; }
+
   [hidden] { display: none !important; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .muted { color: var(--muted); font-size: 12.5px; }
   .mono { font-family: var(--font-mono); }
   .pager {
@@ -591,7 +649,26 @@
 
   @media (max-width: 900px) {
     body { flex-direction: column; }
-    nav { width: 100%; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--line); }
+    nav { width: 100%; height: auto; position: sticky; top: 0; z-index: 50; overflow: visible; border-right: none; border-bottom: 1px solid var(--line); }
+    nav .brand-bar { height: 52px; padding: 0 16px; gap: 10px; justify-content: flex-start; }
+    nav .brand-bar .wms-badge { margin-right: auto; }
+    .js nav .menu-toggle {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 12px;
+      background: var(--card);
+      border: 1px solid var(--line-strong);
+      border-radius: 2px;
+      color: var(--ink);
+      font: 600 13px/1 var(--font-sans);
+      cursor: pointer;
+    }
+    nav .menu-toggle[aria-expanded="true"] { border-color: var(--brand); color: var(--brand-hover); }
+    /* Collapsed only when JS runs, so the menu still works if the script fails. */
+    .js nav .nav-body { display: none; max-height: calc(100vh - 52px); overflow-y: auto; }
+    .js nav.menu-open .nav-body { display: flex; }
+    nav .nav-links a { padding: 11px 12px; }
     main { padding: 20px; }
     .login-split { grid-template-columns: 1fr; }
     .login-brand { padding: 32px 24px; }
@@ -603,25 +680,30 @@
 {% block head %}{% endblock %}
 </head>
 <body>
-<nav>
+<a class="skip-link" href="#konten">Lewati ke konten</a>
+<nav id="nav-utama">
   <div class="brand-bar">
     <a class="brand" href="{% url 'dashboard' %}">
       <span class="sq"></span>
       <span>JMK <span class="accent">Logistics</span></span>
     </a>
     <span class="wms-badge">WMS</span>
+    {% if user.is_authenticated %}<button type="button" class="menu-toggle" aria-expanded="false" aria-controls="nav-body">Menu</button>{% endif %}
   </div>
   {% if user.is_authenticated %}
+  <div class="nav-body" id="nav-body">
   <div class="nav-links">
     <div class="group primary-group">Operasional</div>
-    <a href="{% url 'dashboard' %}" class="{% if not slug %}active{% endif %}">Dashboard</a>
-    <a href="{% url 'proses-pesanan' %}" class="{% if slug == 'proses-pesanan' %}active{% endif %}">Proses Pesanan</a>
-    <a href="{% url 'proses-pembelian' %}" class="{% if slug == 'proses-pembelian' %}active{% endif %}">Proses Pembelian</a>
-    <a href="{% url 'saran-pembelian' %}" class="{% if slug == 'saran-pembelian' %}active{% endif %}">Saran Pembelian</a>
-    <a href="{% url 'kartu-stok' %}" class="{% if slug == 'kartu-stok' %}active{% endif %}">Kartu Stok</a>
-    <a href="{% url 'denah-gudang' %}" class="{% if slug == 'denah-gudang' %}active{% endif %}">Denah Gudang</a>
-    {% for grup, tabel in menu %}<div class="group">{{ grup }}</div>
-    {% for s, label in tabel %}<a href="{% url 'list' s %}" class="{% if s == slug %}active{% endif %}">{{ label }}</a>{% endfor %}
+    <a href="{% url 'dashboard' %}" class="{% if not slug %}active{% endif %}"{% if not slug %} aria-current="page"{% endif %}>Dashboard</a>
+    <a href="{% url 'proses-pesanan' %}" class="{% if slug == 'proses-pesanan' %}active{% endif %}"{% if slug == 'proses-pesanan' %} aria-current="page"{% endif %}>Proses Pesanan</a>
+    <a href="{% url 'proses-pembelian' %}" class="{% if slug == 'proses-pembelian' %}active{% endif %}"{% if slug == 'proses-pembelian' %} aria-current="page"{% endif %}>Proses Pembelian</a>
+    <a href="{% url 'saran-pembelian' %}" class="{% if slug == 'saran-pembelian' %}active{% endif %}"{% if slug == 'saran-pembelian' %} aria-current="page"{% endif %}>Saran Pembelian</a>
+    <a href="{% url 'kartu-stok' %}" class="{% if slug == 'kartu-stok' %}active{% endif %}"{% if slug == 'kartu-stok' %} aria-current="page"{% endif %}>Kartu Stok</a>
+    <a href="{% url 'denah-gudang' %}" class="{% if slug == 'denah-gudang' %}active{% endif %}"{% if slug == 'denah-gudang' %} aria-current="page"{% endif %}>Denah Gudang</a>
+    {% for grup, tabel, aktif in menu %}<details class="grup"{% if aktif %} open{% endif %}>
+    <summary class="group">{{ grup }}</summary>
+    {% for s, label in tabel %}<a href="{% url 'list' s %}" class="{% if s == slug %}active{% endif %}"{% if s == slug %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+    </details>
     {% endfor %}
   </div>
   <div class="account">
@@ -634,13 +716,24 @@
     </div>
     <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Keluar</button></form>
   </div>
+  </div>
   {% endif %}
 </nav>
-<main>
+<main id="konten" tabindex="-1">
   {% for message in messages %}<div class="msg {{ message.tags }}">{{ message }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>
 <script>
+  // Mobile menu toggle (below 900px the nav body is hidden until opened).
+  (function () {
+    const nav = document.getElementById("nav-utama");
+    const btn = nav && nav.querySelector(".menu-toggle");
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      const open = nav.classList.toggle("menu-open");
+      btn.setAttribute("aria-expanded", open);
+    });
+  })();
   // Click-to-zoom preview for product thumbnails (R2 / ImageURL).
   document.addEventListener("click", (e) => {
     const thumb = e.target.closest("a > img.thumb");
