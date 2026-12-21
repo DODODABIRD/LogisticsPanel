@@ -600,6 +600,7 @@
     dl { grid-template-columns: 1fr; }
   }
 </style>
+{% block head %}{% endblock %}
 </head>
 <body>
 <nav>
@@ -618,6 +619,7 @@
     <a href="{% url 'proses-pembelian' %}" class="{% if slug == 'proses-pembelian' %}active{% endif %}">Proses Pembelian</a>
     <a href="{% url 'saran-pembelian' %}" class="{% if slug == 'saran-pembelian' %}active{% endif %}">Saran Pembelian</a>
     <a href="{% url 'kartu-stok' %}" class="{% if slug == 'kartu-stok' %}active{% endif %}">Kartu Stok</a>
+    <a href="{% url 'denah-gudang' %}" class="{% if slug == 'denah-gudang' %}active{% endif %}">Denah Gudang</a>
     {% for grup, tabel in menu %}<div class="group">{{ grup }}</div>
     {% for s, label in tabel %}<a href="{% url 'list' s %}" class="{% if s == slug %}active{% endif %}">{{ label }}</a>{% endfor %}
     {% endfor %}

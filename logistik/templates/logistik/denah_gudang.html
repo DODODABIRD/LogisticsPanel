@@ -1,0 +1,323 @@
+{% extends "logistik/base.html" %}
+{% block title %}Denah Gudang{% endblock %}
+{% block head %}
+<style>
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--card); }
+  .seg a { padding: 7px 12px; color: var(--ink-soft); font-weight: 600; font-size: 13px; border-right: 1px solid var(--line); }
+  .seg a:last-child { border-right: none; }
+  .seg a:hover { background: #FAFAFB; text-decoration: none; }
+  .seg a[aria-pressed=true] { background: var(--ink); color: #fff; }
+  .denah-bar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-bottom: 16px; }
+  .legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12.5px; color: var(--ink-soft); }
+  .legenda .k { display: inline-flex; align-items: center; gap: 6px; }
+  .legenda .sw { width: 18px; height: 18px; border-radius: 4px; display: inline-grid; place-items: center;
+                 font: 700 11px var(--font-mono); }
+  .legenda .sw[data-st=aman] { background: #0AAC23; color: #fff; }
+  .legenda .sw[data-st=menipis] { background: #FBB315; color: #0B0B0B; }
+  .legenda .sw[data-st=habis] { background: #DC3C3D; color: #fff; }
+  .legenda .sw[data-st=kosong] { background: #EFEFEF; color: var(--muted); }
+  .legenda .ramp { display: inline-flex; gap: 2px; }
+  .legenda .ramp i { width: 18px; height: 12px; border-radius: 2px; }
+  .legenda [data-untuk] { display: none; }
+  .metrik-status .legenda [data-untuk=status], .metrik-stok .legenda [data-untuk=angka],
+  .metrik-laku .legenda [data-untuk=angka] { display: flex; }
+  .mode-rute .legenda [data-untuk] { display: none !important; }
+  .mode-rute .legenda [data-untuk=rute] { display: flex !important; }
+
+  .denah-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+  .peta { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+          padding: 20px; overflow-x: auto; }
+  .peta svg.jalur { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .packing { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px dashed var(--line-strong);
+             border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--ink-soft); background: #FAFAFB; margin-bottom: 18px; }
+  .packing .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+  .lorong + .lorong { margin-top: 10px; }
+  .lorong-label { font: 600 11px var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 8px; }
+  .rak-baris { display: flex; gap: 14px; flex-wrap: wrap; }
+  .gang { height: 26px; margin: 12px 0 2px; border-top: 1px dashed var(--line-strong); border-bottom: 1px dashed var(--line-strong);
+          display: grid; place-items: center; font: 600 10px var(--font-mono); letter-spacing: .2em; color: #9CA3AF; }
+  .bay { border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: #FCFCFD; }
+  .bay-label { font: 700 12px var(--font-mono); color: var(--ink); margin-bottom: 6px; }
+  .bay-grid { display: grid; gap: 2px; }
+  .bay-row { display: flex; gap: 2px; align-items: center; }
+  .tingkat { width: 22px; font: 500 10px var(--font-mono); color: var(--muted); }
+  .sel { position: relative; width: 64px; height: 46px; border-radius: 4px; border: 0; padding: 4px 6px;
+         background: #EFEFEF; color: var(--ink); cursor: pointer; text-align: left; font: inherit;
+         display: flex; flex-direction: column; justify-content: space-between;
+         transition: transform .12s ease, box-shadow .12s ease, background-color .25s ease; }
+  .sel:hover, .sel:focus-visible { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(17,17,17,.15); outline: none; z-index: 2; }
+  .sel[aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); z-index: 2; }
+  .sel .nm { font: 600 10px var(--font-mono); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sel .v { font: 700 15px var(--font-mono); line-height: 1; display: none; }
+  .sel.kosong-posisi { background: transparent; border: 1px dashed var(--line-strong); cursor: default; }
+  .sel.kosong-posisi:hover { transform: none; box-shadow: none; }
+  .lain .sel { width: auto; min-width: 88px; }
+
+  /* Status: the fixed status colours, each with its icon. */
+  .metrik-status .sel .v-status { display: block; }
+  .metrik-status .sel[data-status=aman] { background: #0AAC23; color: #fff; }
+  .metrik-status .sel[data-status=menipis] { background: #FBB315; color: #0B0B0B; }
+  .metrik-status .sel[data-status=habis] { background: #DC3C3D; color: #fff; }
+  /* On Hand and Terjual: one blue, light to dark. */
+  .metrik-stok .sel .v-stok, .metrik-laku .sel .v-laku { display: block; }
+  {% for a, b in skala %}
+  .metrik-stok .sel[data-lvl-stok="{{ a }}"], .metrik-laku .sel[data-lvl-laku="{{ a }}"] { background: {{ b }};{% if a >= 3 %} color: #fff;{% endif %} }{% endfor %}
+  .sel[data-status].kosong-posisi { background: transparent; }
+
+  /* Pick route: everything grey except the stops. */
+  .mode-rute .sel:not(.kosong-posisi) { background: #F3F4F6 !important; color: var(--muted) !important; }
+  .mode-rute .sel .v { display: none !important; }
+  .mode-rute .sel.stop { background: #fff !important; color: var(--ink) !important; box-shadow: inset 0 0 0 2px var(--brand); }
+  .sel .badge { display: none; }
+  .mode-rute .sel.stop .badge { display: grid; position: absolute; top: -8px; right: -8px; width: 22px; height: 22px;
+       border-radius: 50%; background: var(--brand); color: #fff; place-items: center; font: 700 11px var(--font-mono);
+       box-shadow: 0 0 0 2px var(--card); animation: muncul .35s ease both; animation-delay: calc(var(--i) * 90ms + 300ms); }
+  .jalur path { fill: none; stroke: var(--brand); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  .jalur path.semut { stroke-dasharray: 6 8; animation: semut 1s linear infinite; opacity: .55; }
+  @keyframes semut { to { stroke-dashoffset: -14; } }
+  @keyframes muncul { from { transform: scale(0); } to { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) {
+    .jalur path.semut, .mode-rute .sel.stop .badge { animation: none; }
+    .sel { transition: none; }
+  }
+
+  .panel { position: sticky; top: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 18px; }
+  .panel h3 { margin: 0 0 2px; font: 700 16px var(--font-mono); }
+  .panel .kosong { color: var(--muted); font-size: 13px; }
+  .panel .item { display: grid; grid-template-columns: 44px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .panel .item img, .panel .item .ph { width: 44px; height: 44px; border-radius: 4px; object-fit: cover; background: #F3F4F6; border: 1px solid var(--line); }
+  .panel .item .t { font-size: 12.5px; color: var(--ink-soft); margin: 2px 0 4px; }
+  .panel .angka { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 500 11.5px var(--font-mono); color: var(--muted); }
+  .panel .angka b { color: var(--ink); }
+  .pill { display: inline-flex; gap: 4px; align-items: center; font: 600 11px var(--font-sans); padding: 1px 7px; border-radius: 10px; }
+  .pill.aman { background: #E7F7EA; color: #006C10; }
+  .pill.menipis { background: #FEF3D6; color: #7A5200; }
+  .pill.habis { background: #FCE8E8; color: #A11F20; }
+  .pill.cadangan { background: #F3F4F6; color: var(--ink-soft); }
+  .rute-ringkas { display: flex; gap: 22px; flex-wrap: wrap; margin: 0 0 12px; }
+  .rute-ringkas div { font-size: 12px; color: var(--muted); }
+  .rute-ringkas b { display: block; font: 800 22px var(--font-mono); color: var(--ink); }
+  .no-stop { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--brand);
+             color: #fff; font: 700 11px var(--font-mono); }
+  @media (max-width: 1100px) { .denah-wrap { grid-template-columns: 1fr; } .panel { position: static; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Peta Operasional</p>
+    <h1>Denah Gudang</h1>
+  </div>
+  <div class="toolbar" style="margin-bottom:0;">
+    {% if rute %}<a class="btn" href="?gudang={{ d.gudang|urlencode }}&metrik={{ metrik }}">Tutup rute</a>
+    {% else %}<a class="btn primary" href="?gudang={{ d.gudang|urlencode }}&rute=1">Rute ambil barang ↗</a>{% endif %}
+  </div>
+</div>
+
+<div class="toolbar">
+  {% for g, n in gudang %}<a class="btn{% if g == d.gudang %} primary{% endif %}" href="?gudang={{ g|urlencode }}&metrik={{ metrik }}{% if rute and not pesanan %}&rute=1{% endif %}"{% if g == d.gudang %} aria-current="page"{% endif %}>{{ g }} <span class="mono" style="opacity:.7;">{{ n }}</span></a>{% endfor %}
+</div>
+
+<div id="denah" class="metrik-{{ metrik }}{% if rute %} mode-rute{% endif %}">
+<div class="denah-bar">
+  {% if not rute %}
+  <div class="seg" role="group" aria-label="Warnai rak berdasarkan">
+    {% for k, label in metrik_semua.items %}<a href="?gudang={{ d.gudang|urlencode }}&metrik={{ k }}" data-metrik="{{ k }}" aria-pressed="{% if k == metrik %}true{% else %}false{% endif %}">{{ label }}</a>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="legenda">
+    <span class="k" data-untuk="status">{% for st, label, ikon, n in legenda %}<span class="k"><span class="sw" data-st="{{ st }}">{{ ikon }}</span>{{ label }} <span class="mono muted">{{ n }}</span></span>{% endfor %}</span>
+    <span class="k" data-untuk="angka">0 <span class="ramp"><i style="background:#EFEFEF"></i>{% for a, b in skala %}<i style="background:{{ b }}"></i>{% endfor %}</span> paling banyak</span>
+    <span class="k" data-untuk="rute"><span class="no-stop">1</span> urutan ambil · mulai dan selesai di meja packing</span>
+  </div>
+</div>
+
+<div class="denah-wrap">
+  <div class="peta" id="peta">
+    <svg class="jalur" id="jalur" aria-hidden="true"></svg>
+    <div class="packing" id="packing"><span class="dot"></span>Meja Packing</div>
+
+    {% for lr in d.lorong %}
+    <section class="lorong">
+      <div class="lorong-label">{{ lr.label }}</div>
+      <div class="rak-baris">
+        {% for b in lr.bay %}
+        <div class="bay">
+          <div class="bay-label">Rak {{ b.label }}</div>
+          <div class="bay-grid">
+            {% for t, sels in b.baris %}
+            <div class="bay-row"><span class="tingkat">T{{ t }}</span>
+              {% for s in sels %}{% if s %}{% include "logistik/_sel_denah.html" %}{% else %}<div class="sel kosong-posisi" title="Posisi T{{ t }}-{{ forloop.counter }} belum terdaftar sebagai Rak Area"></div>{% endif %}{% endfor %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="gang">GANG</div>
+    </section>
+    {% endfor %}
+
+    {% if d.lain %}
+    <section class="lorong lain">
+      <div class="lorong-label">Rak lain (nama di luar format zona-lorong-rak-tingkat-slot)</div>
+      <div class="rak-baris">{% for s in d.lain %}{% include "logistik/_sel_denah.html" %}{% endfor %}</div>
+      <div class="gang">GANG</div>
+    </section>
+    {% endif %}
+
+    {% if not d.lorong and not d.lain %}<p class="muted">Gudang ini belum punya Rak Area. <a href="{% url 'create' 'rak-area' %}?gudang={{ d.gudang|urlencode }}">+ Tambah rak</a></p>{% endif %}
+  </div>
+
+  <aside class="panel" id="panel" aria-live="polite">
+    <p class="eyebrow" style="margin-bottom:6px;">Isi rak</p>
+    <p class="kosong">Klik sebuah rak untuk melihat SKU di dalamnya.</p>
+  </aside>
+</div>
+</div>
+
+{% if rute %}
+<h2>Daftar ambil {% if pesanan %}pesanan {{ pesanan }}{% else %}pesanan Diproses{% endif %}</h2>
+{% if d.rute %}
+<div class="rute-ringkas">
+  <div><b>{{ ringkas.rak }}</b>rak dikunjungi</div>
+  <div><b>{{ ringkas.sku }}</b>baris SKU</div>
+  <div><b>{{ ringkas.unit }}</b>unit diambil</div>
+  <div><b>{{ ringkas.pesanan }}</b>pesanan</div>
+</div>
+<div class="table-wrap">
+<table>
+  <tr><th>Urutan</th><th>Rak</th><th>SKU</th><th>Judul</th><th>Jumlah</th><th>Pesanan</th></tr>
+  {% for st in d.rute %}{% for b in st.barang %}
+  <tr>{% if forloop.first %}<td rowspan="{{ st.barang|length }}"><span class="no-stop">{{ st.no }}</span></td><td rowspan="{{ st.barang|length }}" class="mono" style="white-space:nowrap;"><strong>{{ st.rak }}</strong></td>{% endif %}
+      <td class="mono">{{ b.sku }}</td><td>{{ b.judul }}</td><td class="mono"><strong>{{ b.jumlah }}</strong></td>
+      <td class="mono">{{ b.pesanan|join:", " }}</td></tr>
+  {% endfor %}{% endfor %}
+</table>
+</div>
+<p class="muted" style="margin-top:10px;">Pesanan: {% for p, pk in url_pesanan %}<a class="mono" href="{% url 'detail' 'pesanan' pk %}">{{ p }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+Lorong dilewati bergantian arah (zig-zag) supaya tidak ada lorong yang dilalui dua kali.</p>
+{% else %}
+<p class="muted">Tidak ada barang untuk diambil di {{ d.gudang }}{% if not pesanan %}: belum ada pesanan berstatus Diproses{% endif %}.</p>
+{% endif %}
+{% endif %}
+
+<details class="more-tables" style="margin-top:24px;">
+  <summary>Tabel semua rak ({{ d.rak|length }})</summary>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Rak</th><th>SKU</th><th>On Hand</th><th>Terjual 30 hari</th><th>Status</th></tr>
+    {% for s in d.sel %}<tr><td class="mono">{{ s.nama }}</td><td class="mono">{{ s.n_sku }}</td><td class="mono">{{ s.stok }}</td>
+      <td class="mono">{{ s.laku }}</td><td>{% if s.status != "kosong" %}<span class="pill {{ s.status }}">{{ s.ikon }} {{ s.status_label }}</span>{% else %}<span class="muted">Kosong</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  </div>
+</details>
+<p class="muted" style="margin-top:10px;">Posisi dibaca dari nama rak: zona-lorong-rak-tingkat-slot, misalnya 24D-1-E1-3-2. Status rak = status terburuk dari SKU yang rak utamanya di situ.</p>
+
+{{ d.rak|json_script:"data-rak" }}
+<script>
+(() => {
+  const root = document.getElementById("denah");
+  const peta = document.getElementById("peta");
+  const panel = document.getElementById("panel");
+  const rak = JSON.parse(document.getElementById("data-rak").textContent);
+  const LABEL = {aman: "✓ Aman", menipis: "! Menipis", habis: "✕ Habis"};
+  const el = (tag, attrs = {}, ...anak) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) k === "text" ? e.textContent = v : e.setAttribute(k, v);
+    e.append(...anak);
+    return e;
+  };
+
+  // Colour by: switch without reloading, and keep the URL shareable.
+  document.querySelectorAll("[data-metrik]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    root.className = root.className.replace(/metrik-\w+/, "metrik-" + a.dataset.metrik);
+    document.querySelectorAll("[data-metrik]").forEach(b => b.setAttribute("aria-pressed", b === a));
+    history.replaceState(null, "", a.href);
+  }));
+
+  // Side panel.
+  function tampilkan(nama) {
+    const r = rak[nama];
+    document.querySelectorAll(".sel[aria-pressed=true]").forEach(s => s.setAttribute("aria-pressed", "false"));
+    document.querySelectorAll(`.sel[data-rak="${CSS.escape(nama)}"]`).forEach(s => s.setAttribute("aria-pressed", "true"));
+    const meta = [r.area, r.jenis].filter(Boolean).join(" · ");
+    panel.replaceChildren(el("p", {class: "eyebrow", style: "margin-bottom:6px;", text: "Isi rak"}),
+                          el("h3", {text: r.nama}), el("p", {class: "muted", style: "margin:0 0 10px;", text: meta || "-"}));
+    if (!r.sku.length) panel.append(el("p", {class: "kosong", text: "Belum ada SKU di rak ini."}));
+    for (const b of r.sku) {
+      const foto = b.gambar ? el("img", {src: b.gambar, alt: "", loading: "lazy"}) : el("div", {class: "ph"});
+      const info = el("div", {}, el("a", {class: "mono", href: b.url, text: b.sku}), el("div", {class: "t", text: b.judul}));
+      if (b.utama) {
+        info.append(el("div", {class: "angka"},
+          el("span", {}, "On Hand ", el("b", {text: b.on_hand})), el("span", {}, "Avail ", el("b", {text: b.available})),
+          el("span", {}, "Alert ", el("b", {text: b.alert})), el("span", {}, "Terjual 30h ", el("b", {text: b.laku}))),
+          el("div", {style: "margin-top:6px;display:flex;gap:8px;align-items:center;"},
+            el("span", {class: "pill " + b.status, text: LABEL[b.status]}),
+            el("a", {href: b.kartu, style: "font-size:12px;", text: "Kartu Stok ↗"})));
+      } else {
+        info.append(el("span", {class: "pill cadangan", text: "Lokasi tambahan (Rak SKU)"}));
+      }
+      panel.append(el("div", {class: "item"}, foto, info));
+    }
+    if (r.catatan) panel.append(el("p", {class: "muted", style: "margin:10px 0 0;", text: "Catatan: " + r.catatan}));
+  }
+  peta.addEventListener("click", e => {
+    const s = e.target.closest(".sel[data-rak]");
+    if (s) tampilkan(s.dataset.rak);
+  });
+
+  // Pick route: packing table -> stops in order -> back to the packing table.
+  const svg = document.getElementById("jalur");
+  function gambarRute() {
+    const stops = [...document.querySelectorAll(".sel.stop")].sort((a, b) => a.dataset.stop - b.dataset.stop);
+    svg.replaceChildren();
+    if (!root.classList.contains("mode-rute") || !stops.length) return;
+    const dasar = peta.getBoundingClientRect();
+    const titik = e => {
+      const r = e.getBoundingClientRect();
+      return [r.left - dasar.left + peta.scrollLeft + r.width / 2, r.top - dasar.top + r.height / 2];
+    };
+    // Walk the aisle (GANG) under the racks and turn in at each shelf, like a picker would.
+    // Moving to another aisle happens at the nearer end of the racks.
+    const pk = titik(document.querySelector("#packing .dot"));
+    const kiri = 8, kanan = peta.scrollWidth - 8;
+    const gangY = e => titik(e.closest(".lorong").querySelector(".gang"))[1];
+    const pts = [pk, [kiri, pk[1]]];
+    const ke = (x, y) => pts.push([x, y]);
+    let gy = null;
+    for (const s of stops) {
+      const [sx, sy] = titik(s), g = gangY(s);
+      const x = pts[pts.length - 1][0];
+      if (gy === null) ke(kiri, g);
+      else if (g !== gy) { const ujung = x - kiri < kanan - x ? kiri : kanan; ke(ujung, gy); ke(ujung, g); }
+      gy = g;
+      ke(sx, g); ke(sx, sy); ke(sx, g);
+    }
+    ke(kiri, gy); ke(kiri, pk[1]); ke(...pk);
+    const d = "M" + pts.map(p => p.join(",")).join(" L");
+    svg.setAttribute("width", peta.scrollWidth);
+    svg.setAttribute("height", peta.scrollHeight);
+    const NS = "http://www.w3.org/2000/svg";
+    const garis = document.createElementNS(NS, "path");
+    garis.setAttribute("d", d);
+    const semut = garis.cloneNode();
+    semut.setAttribute("class", "semut");
+    svg.append(semut, garis);
+    const panjang = garis.getTotalLength();
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      garis.style.strokeDasharray = panjang;
+      garis.animate([{strokeDashoffset: panjang}, {strokeDashoffset: 0}],
+                    {duration: Math.min(2400, 400 + stops.length * 250), easing: "ease-in-out", fill: "forwards"});
+    }
+  }
+  gambarRute();
+  let tunda;
+  addEventListener("resize", () => { clearTimeout(tunda); tunda = setTimeout(gambarRute, 120); });
+  const pertama = document.querySelector(".sel.stop") || document.querySelector(".sel[data-rak]");
+  if (pertama) tampilkan(pertama.dataset.rak);
+})();
+</script>
+{% endblock %}

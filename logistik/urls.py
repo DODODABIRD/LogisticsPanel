@@ -14,6 +14,7 @@ urlpatterns = [
          name="proses-pembelian-aksi"),
     path("saran-pembelian/", views.saran_pembelian_view, name="saran-pembelian"),
     path("kartu-stok/", views.kartu_stok_list_view, name="kartu-stok"),
+    path("denah-gudang/", views.denah_gudang_view, name="denah-gudang"),
     path("kartu-stok/<str:pk>/", views.kartu_stok_view, name="kartu-stok-sku"),
     path("<slug:slug>/", views.list_view, name="list"),
     path("<slug:slug>/tambah/", views.create_view, name="create"),

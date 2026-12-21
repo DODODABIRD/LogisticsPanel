@@ -18,6 +18,7 @@ from urllib.parse import urlencode
 
 from django import forms
 
+from . import denah
 from . import models as m
 from . import services
 from .registry import KOLOM_RUPIAH, SLUG_BY_MODEL, TABLES, UTAMA
@@ -312,6 +313,7 @@ def proses_list_view(request, alur):
         "slug": alur.slug, "alur": alur, "url_aksi": f"{alur.slug}-aksi", "tabs": tabs, "status": status, "q": q,
         "page": page, "rows": [(_kode(p.id), p) for p in page],
         "pilih_banyak": alur is services.PESANAN and status == "Baru" and len(page) > 0,
+        "rute_ambil": alur is services.PESANAN and status == "Diproses" and len(page) > 0,
     })
 
 
@@ -373,4 +375,30 @@ def proses_aksi_view(request, alur, pk, aksi):
             return redirect(_url_proses(alur, status))
     return render(request, "logistik/proses_aksi.html", {
         "slug": alur.slug, "alur": alur, "p": dokumen, "aksi": info, "form": form,
+    })
+
+
+def denah_gudang_view(request):
+    gudang = denah.daftar_gudang()
+    if not gudang:
+        raise Http404("Belum ada Gudang")
+    nama = request.GET.get("gudang")
+    if nama not in dict(gudang):
+        nama = gudang[0][0]
+    metrik = request.GET.get("metrik")
+    if metrik not in denah.METRIK:
+        metrik = "status"
+    pesanan = request.GET.get("pesanan", "").strip()
+    rute = request.GET.get("rute") == "1" or bool(pesanan)
+    d = denah.denah(nama, rute=rute, pesanan=pesanan or None)
+    for info in d.rak.values():  # links for the side panel
+        for b in info["sku"]:
+            b["url"] = reverse("detail", args=["inventory", _kode(b["sku"])])
+            b["kartu"] = reverse("kartu-stok-sku", args=[_kode(b["sku"])])
+    return render(request, "logistik/denah_gudang.html", {
+        "slug": "denah-gudang", "gudang": gudang, "d": d, "metrik": metrik, "metrik_semua": denah.METRIK,
+        "rute": rute, "pesanan": pesanan, "ringkas": denah.ringkas_rute(d),
+        "url_pesanan": [(p, _kode(p)) for p in d.rute_pesanan],
+        "skala": list(enumerate(denah.SKALA, start=1)),
+        "legenda": [(st, *denah.LABEL_STATUS[st], d.hitung[st]) for st in denah.STATUS],
     })

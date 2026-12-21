@@ -18,6 +18,14 @@ _Avoid_: Bin, slot, location
 The fact that an **Inventory List** SKU can be found on a **Rak Area**. A SKU has one main shelf on its Inventory List row and may have more Rak SKU rows.
 _Avoid_: Placement, slotting
 
+**Denah Gudang**:
+The map of one **Gudang**: its **Rak Area** drawn as rack faces and coloured by stock status, **On Hand** or units sold. The position is read from the shelf name, zone-aisle-rack-level-slot (24D-1-E1-3-2); a name in another format is still shown, apart.
+_Avoid_: Floor plan, layout
+
+**Rute Ambil**:
+The order in which a picker visits the shelves for the **Pesanan** that are Diproses: aisle by aisle, every second aisle walked backwards, starting and ending at the packing table.
+_Avoid_: Pick path, picking list
+
 ### Goods and stock
 
 **Inventory List**:

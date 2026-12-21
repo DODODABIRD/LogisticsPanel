@@ -18,6 +18,8 @@ from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from . import denah
+from . import denah
 from . import models as m
 from . import services
 from .registry import TABLES, UTAMA
@@ -38,6 +40,10 @@ def panel_urls():
     yield reverse("dashboard")
     yield reverse("saran-pembelian")
     yield reverse("kartu-stok")
+    yield reverse("denah-gudang")
+    yield reverse("denah-gudang") + "?rute=1&metrik=laku"
+    yield reverse("denah-gudang")
+    yield reverse("denah-gudang") + "?rute=1&metrik=laku"
     yield reverse("kartu-stok-sku", args=[_pk_url(m.InventoryList.objects.first())])
     for alur in services.ALUR.values():
         yield reverse(alur.slug)
@@ -592,6 +598,128 @@ class KartuStokTest(AlurTest):
         r = self.client.get(reverse("kartu-stok"), {"q": "uji-a"})
         self.assertContains(r, "UJI-A")
         self.assertNotContains(r, "UJI-B")
+
+
+class DenahTest(AlurTest):
+    def test_shelf_names(self):
+        self.assertEqual(denah.baca_nama("24d-1-E1-3-2"), denah.Posisi("24D", 1, "E", 1, 3, 2))
+        for nama in ("D-01", "U-1", "24D-1-E1-3"):
+            self.assertIsNone(denah.baca_nama(nama))
+
+    def test_walking_order_snakes_through_the_aisles(self):
+        acak = ["X-9", "24D-2-E1-1-1", "24D-1-E2-1-1", "24D-1-E1-2-1", "24D-2-E2-1-1", "24D-1-E1-1-1"]
+        self.assertEqual(denah.urutan_jalan(acak),
+                         ["24D-1-E1-1-1", "24D-1-E1-2-1", "24D-1-E2-1-1",   # aisle 1, forwards
+                          "24D-2-E2-1-1", "24D-2-E1-1-1",                   # aisle 2, backwards
+                          "X-9"])                                           # unknown format last
+
+    def susun(self):
+        for nama in ("24D-1-E1-1-1", "24D-1-E2-3-1"):
+            m.RakArea.objects.create(gudang=self.gudang, nama_rak=nama)
+        m.InventoryList.objects.filter(pk="UJI-A").update(shelf="24D-1-E2-3-1", stock_alert=20)
+        toko, produk = m.TokoMarketplace.objects.first(), m.ProdukMarketplace.objects.first()
+        for id_, status, barang in (("P-1", "Diproses", {"A": 2, "B": 1}), ("P-2", "Diproses", {"A": 1}),
+                                    ("P-3", "Baru", {"B": 5})):
+            p = m.OutboundPesanan.objects.create(nomorpesanan=id_, namatoko=toko, namapembeli="Uji",
+                                                 statuspesanan=status)
+            for x, n in barang.items():
+                m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id=f"UJI-{x}", jumlah=n,
+                                                       hargasatuan=1000, productid=produk)
+
+    def test_layout_status_and_route(self):
+        self.susun()
+        d = denah.denah("Uji", rute=True)
+        [lorong] = d.lorong
+        self.assertEqual([b.label for b in lorong.bay], ["E1", "E2"])
+        self.assertEqual([t for t, _ in lorong.bay[0].baris], [3, 2, 1])  # every bay as tall as the aisle
+        sel = {s.nama: s for s in d.sel}
+        self.assertEqual(sel["24D-1-E2-3-1"].status, "menipis")  # 10 available, alert 20
+        self.assertEqual(sel["24D-1-E1-1-1"].status, "kosong")
+        self.assertEqual(sel["U-1"].status, "aman")
+        self.assertEqual(sel["24D-1-E2-3-1"].laku, 3)          # P-1 and P-2
+        self.assertEqual([s.nama for s in d.lain], ["U-1"])
+        # Baru orders aren't picked yet; known positions first, the unknown format last.
+        self.assertEqual([(s.rak, s.unit) for s in d.rute], [("24D-1-E2-3-1", 3), ("U-1", 1)])
+        self.assertEqual(d.rute[0].barang[0]["pesanan"], ["P-1", "P-2"])
+        self.assertEqual((sel["24D-1-E2-3-1"].stop, sel["U-1"].stop), (1, 2))
+        self.assertEqual(denah.ringkas_rute(d), {"rak": 2, "unit": 4, "pesanan": 2, "sku": 2})
+
+        satu = denah.denah("Uji", pesanan="P-3")
+        self.assertEqual([(s.rak, s.unit) for s in satu.rute], [("U-1", 5)])
+
+    def test_page(self):
+        self.susun()
+        r = self.client.get(reverse("denah-gudang"), {"gudang": "Uji", "rute": "1"})
+        self.assertContains(r, "Daftar ambil")
+        self.assertContains(r, 'data-rak="24D-1-E2-3-1" data-status="menipis"')
+        self.assertContains(r, "P-2")
+        self.assertNotContains(r, "P-3")
+        r = self.client.get(reverse("denah-gudang"), {"gudang": "Tidak ada", "metrik": "salah"})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'class="metrik-status"')
+        r = self.client.get(reverse("proses-pesanan"), {"status": "Diproses"})
+        self.assertContains(r, "Rute ambil barang di denah")
+
+
+class DenahTest(AlurTest):
+    def test_shelf_names(self):
+        self.assertEqual(denah.baca_nama("24d-1-E1-3-2"), denah.Posisi("24D", 1, "E", 1, 3, 2))
+        for nama in ("D-01", "U-1", "24D-1-E1-3"):
+            self.assertIsNone(denah.baca_nama(nama))
+
+    def test_walking_order_snakes_through_the_aisles(self):
+        acak = ["X-9", "24D-2-E1-1-1", "24D-1-E2-1-1", "24D-1-E1-2-1", "24D-2-E2-1-1", "24D-1-E1-1-1"]
+        self.assertEqual(denah.urutan_jalan(acak),
+                         ["24D-1-E1-1-1", "24D-1-E1-2-1", "24D-1-E2-1-1",   # aisle 1, forwards
+                          "24D-2-E2-1-1", "24D-2-E1-1-1",                   # aisle 2, backwards
+                          "X-9"])                                           # unknown format last
+
+    def susun(self):
+        for nama in ("24D-1-E1-1-1", "24D-1-E2-3-1"):
+            m.RakArea.objects.create(gudang=self.gudang, nama_rak=nama)
+        m.InventoryList.objects.filter(pk="UJI-A").update(shelf="24D-1-E2-3-1", stock_alert=20)
+        toko, produk = m.TokoMarketplace.objects.first(), m.ProdukMarketplace.objects.first()
+        for id_, status, barang in (("P-1", "Diproses", {"A": 2, "B": 1}), ("P-2", "Diproses", {"A": 1}),
+                                    ("P-3", "Baru", {"B": 5})):
+            p = m.OutboundPesanan.objects.create(nomorpesanan=id_, namatoko=toko, namapembeli="Uji",
+                                                 statuspesanan=status)
+            for x, n in barang.items():
+                m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id=f"UJI-{x}", jumlah=n,
+                                                       hargasatuan=1000, productid=produk)
+
+    def test_layout_status_and_route(self):
+        self.susun()
+        d = denah.denah("Uji", rute=True)
+        [lorong] = d.lorong
+        self.assertEqual([b.label for b in lorong.bay], ["E1", "E2"])
+        self.assertEqual([t for t, _ in lorong.bay[0].baris], [3, 2, 1])  # every bay as tall as the aisle
+        sel = {s.nama: s for s in d.sel}
+        self.assertEqual(sel["24D-1-E2-3-1"].status, "menipis")  # 10 available, alert 20
+        self.assertEqual(sel["24D-1-E1-1-1"].status, "kosong")
+        self.assertEqual(sel["U-1"].status, "aman")
+        self.assertEqual(sel["24D-1-E2-3-1"].laku, 3)          # P-1 and P-2
+        self.assertEqual([s.nama for s in d.lain], ["U-1"])
+        # Baru orders aren't picked yet; known positions first, the unknown format last.
+        self.assertEqual([(s.rak, s.unit) for s in d.rute], [("24D-1-E2-3-1", 3), ("U-1", 1)])
+        self.assertEqual(d.rute[0].barang[0]["pesanan"], ["P-1", "P-2"])
+        self.assertEqual((sel["24D-1-E2-3-1"].stop, sel["U-1"].stop), (1, 2))
+        self.assertEqual(denah.ringkas_rute(d), {"rak": 2, "unit": 4, "pesanan": 2, "sku": 2})
+
+        satu = denah.denah("Uji", pesanan="P-3")
+        self.assertEqual([(s.rak, s.unit) for s in satu.rute], [("U-1", 5)])
+
+    def test_page(self):
+        self.susun()
+        r = self.client.get(reverse("denah-gudang"), {"gudang": "Uji", "rute": "1"})
+        self.assertContains(r, "Daftar ambil")
+        self.assertContains(r, 'data-rak="24D-1-E2-3-1" data-status="menipis"')
+        self.assertContains(r, "P-2")
+        self.assertNotContains(r, "P-3")
+        r = self.client.get(reverse("denah-gudang"), {"gudang": "Tidak ada", "metrik": "salah"})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'class="metrik-status"')
+        r = self.client.get(reverse("proses-pesanan"), {"status": "Diproses"})
+        self.assertContains(r, "Rute ambil barang di denah")
 
 
 class SeedTest(TestCase):
