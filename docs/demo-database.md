@@ -168,7 +168,7 @@ The code is `_kunci_stok` and `proses` in `logistik/services.py`.
 
    **You see:** in the last row, `stok_awal` is 72 but `stok_sebelumnya` is 52.
 
-5. Optional, with the team's real data: open Kartu Stok → `maskDuckbill`.
+5. Optional, with the team's sample data (real people, demo records): open Kartu Stok → `maskDuckbill`.
 
    **You see:** *Selisih -13*. After the purchase of 16 December the stock was 743, but the next sale started at 730. Our data has no entry for those 13 units.
 

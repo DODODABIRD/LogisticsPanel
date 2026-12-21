@@ -5,6 +5,14 @@ sells its own stock on marketplaces use it to manage warehouses, shelves, stock,
 All 17 tables from the ERD (`docs/erd/erd.mmd`) are Django ORM models with seed data and working
 list / detail / create / edit / delete screens.
 
+## About the data
+
+Everything in the panel right now is **sample data for the class demo**. The people named in it are real, but the
+warehouses, stock, purchases and orders are not the records of a running business and shouldn't be read as such.
+In this public repo (`logistik/data/insertgroup4.sql`) their names, phone numbers and order numbers are masked; the
+unmasked file, `insertgroup4.asli.sql`, stays off GitHub. Treat the live database the same way: it's for demos, not
+for real operations.
+
 ## Stack and why
 
 | Part | Choice | Why for 7 people and 5 days |

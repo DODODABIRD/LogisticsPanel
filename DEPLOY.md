@@ -46,7 +46,8 @@ python manage.py runserver           # log in at http://127.0.0.1:8000 and check
 > 17 tables before inserting the data from `logistik/data/insertgroup4.sql`, so it would wipe everything the team has entered.
 > Before running `seed` on your laptop, check that `DATABASE_URL` in your `.env` is empty (SQLite).
 
-The file in the repo has names, phone numbers and order numbers masked. The live database holds the real ones, loaded with
+All of this is sample data for the demo (see [About the data](README.md#about-the-data)). The people in it are real,
+so the file in the repo has names, phone numbers and order numbers masked. The live database holds the unmasked ones, loaded with
 `python manage.py seed --berkas logistik/data/insertgroup4.asli.sql`. That file is gitignored; **never commit it**.
 
 In Supabase → **Table Editor** you should now see `gudang`, `inventory_list`, `outbound_pesanan` and the rest.
