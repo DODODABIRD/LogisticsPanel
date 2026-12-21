@@ -83,6 +83,14 @@ Orders in Baru can also be processed several at a time; orders without enough st
 marks stock changes that nobody recorded. Both read a database view, so they add no tables to the ERD.
 Rules: [`.scratch/fitur-demo/spec.md`](.scratch/fitur-demo/spec.md). Presenting them: [`docs/demo-database.md`](docs/demo-database.md).
 
+## Denah Gudang
+
+**Denah Gudang** (`/denah-gudang/`) draws each Gudang's shelves as racks, coloured by stock status, On Hand or units sold;
+click a shelf to see its SKUs. **Putar riwayat** replays the stock history on the map, one purchase or sale per step,
+and `#t=3` in the URL opens it at step 3. **Rute ambil barang** shows the walking order for the orders in Diproses.
+The position of a shelf is read from its name (`24D-1-E1-3-2` = zone-aisle-rack-level-slot), so the ERD needs no
+coordinates. Code: `logistik/denah.py`.
+
 ## ERD → ORM mapping
 
 | ERD | ORM |

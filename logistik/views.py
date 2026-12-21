@@ -398,7 +398,9 @@ def denah_gudang_view(request):
     return render(request, "logistik/denah_gudang.html", {
         "slug": "denah-gudang", "gudang": gudang, "d": d, "metrik": metrik, "metrik_semua": denah.METRIK,
         "rute": rute, "pesanan": pesanan, "ringkas": denah.ringkas_rute(d),
+        "riwayat": None if rute else denah.riwayat(nama),
         "url_pesanan": [(p, _kode(p)) for p in d.rute_pesanan],
         "skala": list(enumerate(denah.SKALA, start=1)),
+        "skala_js": denah.LEVEL,
         "legenda": [(st, *denah.LABEL_STATUS[st], d.hitung[st]) for st in denah.STATUS],
     })

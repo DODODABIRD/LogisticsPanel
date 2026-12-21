@@ -99,6 +99,37 @@
   .rute-ringkas b { display: block; font: 800 22px var(--font-mono); color: var(--ink); }
   .no-stop { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--brand);
              color: #fff; font: 700 11px var(--font-mono); }
+  /* Time travel */
+  .waktu { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; background: var(--card);
+           border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+  .metrik-laku .waktu, .mode-rute .waktu { display: none; }
+  .waktu .btn { min-width: 150px; justify-content: center; }
+  .waktu-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; min-height: 22px; }
+  .waktu-head .tgl { font: 700 15px var(--font-mono); color: var(--ink); }
+  .waktu-head .ket { font-size: 12.5px; color: var(--ink-soft); }
+  .waktu-head .ubah { font: 500 12px var(--font-mono); color: var(--muted); }
+  .rel { position: relative; }
+  .rel input[type=range] { width: 100%; max-width: none; margin: 0; accent-color: var(--ink); border: none; padding: 0; }
+  .ticks { position: relative; height: 10px; margin: 2px 9px 0; }
+  .ticks i { position: absolute; top: 0; width: 2px; height: 8px; border-radius: 1px; background: var(--line-strong); transform: translateX(-1px); }
+  .ticks i[data-jenis=Pembelian] { background: #257DE0; }
+  .ticks i[data-jenis=Penjualan] { background: #F47230; }
+  .ticks i[data-jenis=Sekarang] { background: var(--ink); height: 10px; }
+  .waktu .kunci { font-size: 11.5px; color: var(--muted); display: flex; gap: 12px; margin-top: 4px; }
+  .waktu .kunci b { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .mode-waktu .peta { box-shadow: inset 0 0 0 2px var(--ink); }
+  .peta .tag-waktu { display: none; position: absolute; top: 12px; right: 12px; font: 700 10.5px var(--font-mono); letter-spacing: .1em;
+                     background: var(--ink); color: #fff; padding: 4px 8px; border-radius: 4px; z-index: 3; }
+  .mode-waktu .peta .tag-waktu { display: block; }
+  .apung { position: absolute; left: 50%; top: 2px; z-index: 5; pointer-events: none; transform: translateX(-50%);
+           font: 800 12px var(--font-mono); background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 1px 7px;
+           box-shadow: 0 2px 6px rgba(17,17,17,.15); animation: apung 1.4s ease-out forwards; white-space: nowrap; }
+  .apung.naik { color: #006C10; } .apung.turun { color: #A11F20; }
+  @keyframes apung { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -4px) scale(1); }
+                     75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -26px); } }
+  .sel.denyut { animation: denyut .9s ease-out; }
+  @keyframes denyut { 0% { box-shadow: 0 0 0 0 rgba(17,17,17,.45); } 100% { box-shadow: 0 0 0 12px rgba(17,17,17,0); } }
+  @media (prefers-reduced-motion: reduce) { .apung { animation: none; opacity: 1; } .sel.denyut { animation: none; } }
   @media (max-width: 1100px) { .denah-wrap { grid-template-columns: 1fr; } .panel { position: static; } }
 </style>
 {% endblock %}
@@ -126,14 +157,30 @@
   </div>
   {% endif %}
   <div class="legenda">
-    <span class="k" data-untuk="status">{% for st, label, ikon, n in legenda %}<span class="k"><span class="sw" data-st="{{ st }}">{{ ikon }}</span>{{ label }} <span class="mono muted">{{ n }}</span></span>{% endfor %}</span>
+    <span class="k" data-untuk="status">{% for st, label, ikon, n in legenda %}<span class="k"><span class="sw" data-st="{{ st }}">{{ ikon }}</span>{{ label }} <span class="mono muted" data-n="{{ st }}">{{ n }}</span></span>{% endfor %}</span>
     <span class="k" data-untuk="angka">0 <span class="ramp"><i style="background:#EFEFEF"></i>{% for a, b in skala %}<i style="background:{{ b }}"></i>{% endfor %}</span> paling banyak</span>
     <span class="k" data-untuk="rute"><span class="no-stop">1</span> urutan ambil · mulai dan selesai di meja packing</span>
   </div>
 </div>
 
+{% if riwayat and riwayat.frame|length > 2 %}
+<div class="waktu" id="waktu">
+  <button type="button" class="btn primary" id="putar">▶ Putar riwayat</button>
+  <div>
+    <div class="waktu-head" aria-live="polite"><span class="tgl" id="w-tgl">Sekarang</span><span class="ket" id="w-ket"></span><span class="ubah" id="w-ubah"></span></div>
+    <div class="rel">
+      <input type="range" id="w-geser" min="0" max="{{ riwayat.frame|length|add:-1 }}" value="{{ riwayat.frame|length|add:-1 }}" aria-label="Geser waktu riwayat stok">
+      <div class="ticks" id="w-ticks"></div>
+    </div>
+    <div class="kunci"><span><b style="background:#257DE0"></b>Pembelian</span><span><b style="background:#F47230"></b>Penjualan</span><span>Geser untuk melihat stok di masa lalu (On Hand per rak).</span></div>
+  </div>
+</div>
+{{ riwayat|json_script:"data-riwayat" }}
+{% endif %}
+
 <div class="denah-wrap">
   <div class="peta" id="peta">
+    <span class="tag-waktu" id="tag-waktu">RIWAYAT</span>
     <svg class="jalur" id="jalur" aria-hidden="true"></svg>
     <div class="packing" id="packing"><span class="dot"></span>Meja Packing</div>
 
@@ -236,6 +283,7 @@ Lorong dilewati bergantian arah (zig-zag) supaya tidak ada lorong yang dilalui d
     root.className = root.className.replace(/metrik-\w+/, "metrik-" + a.dataset.metrik);
     document.querySelectorAll("[data-metrik]").forEach(b => b.setAttribute("aria-pressed", b === a));
     history.replaceState(null, "", a.href);
+    if (a.dataset.metrik === "laku" && window.keSekarang) window.keSekarang();
   }));
 
   // Side panel.
@@ -253,7 +301,9 @@ Lorong dilewati bergantian arah (zig-zag) supaya tidak ada lorong yang dilalui d
       if (b.utama) {
         info.append(el("div", {class: "angka"},
           el("span", {}, "On Hand ", el("b", {text: b.on_hand})), el("span", {}, "Avail ", el("b", {text: b.available})),
-          el("span", {}, "Alert ", el("b", {text: b.alert})), el("span", {}, "Terjual 30h ", el("b", {text: b.laku}))),
+          el("span", {}, "Alert ", el("b", {text: b.alert})), el("span", {}, "Terjual 30h ", el("b", {text: b.laku})),
+          ...(window.stokSaatItu && stokSaatItu(b.sku) !== null
+              ? [el("span", {title: saatItu()}, "On Hand saat itu ", el("b", {text: stokSaatItu(b.sku)}))] : [])),
           el("div", {style: "margin-top:6px;display:flex;gap:8px;align-items:center;"},
             el("span", {class: "pill " + b.status, text: LABEL[b.status]}),
             el("a", {href: b.kartu, style: "font-size:12px;", text: "Kartu Stok ↗"})));
@@ -264,9 +314,10 @@ Lorong dilewati bergantian arah (zig-zag) supaya tidak ada lorong yang dilalui d
     }
     if (r.catatan) panel.append(el("p", {class: "muted", style: "margin:10px 0 0;", text: "Catatan: " + r.catatan}));
   }
+  let terpilih = null;
   peta.addEventListener("click", e => {
     const s = e.target.closest(".sel[data-rak]");
-    if (s) tampilkan(s.dataset.rak);
+    if (s) tampilkan(terpilih = s.dataset.rak);
   });
 
   // Pick route: packing table -> stops in order -> back to the packing table.
@@ -317,7 +368,108 @@ Lorong dilewati bergantian arah (zig-zag) supaya tidak ada lorong yang dilalui d
   let tunda;
   addEventListener("resize", () => { clearTimeout(tunda); tunda = setTimeout(gambarRute, 120); });
   const pertama = document.querySelector(".sel.stop") || document.querySelector(".sel[data-rak]");
-  if (pertama) tampilkan(pertama.dataset.rak);
+  if (pertama) tampilkan(terpilih = pertama.dataset.rak);
+
+  // Time travel: replay the stock history, one No. Daftar per step.
+  const sumber = document.getElementById("data-riwayat");
+  if (!sumber) return;
+  const R = JSON.parse(sumber.textContent);
+  const geser = document.getElementById("w-geser"), putar = document.getElementById("putar");
+  const AKHIR = R.frame.length - 1;
+  const URUT = ["habis", "menipis", "aman", "kosong"];
+  const SKALA = {{ skala_js|safe }};
+  const sel = [...document.querySelectorAll(".sel[data-rak]")];
+  const asli = new Map(sel.map(s => [s, {status: s.dataset.status, lvl: s.dataset.lvlStok,
+                                         stok: s.querySelector(".v-stok").textContent}]));
+  const asliN = Object.fromEntries([...document.querySelectorAll("[data-n]")].map(e => [e.dataset.n, e.textContent]));
+
+  // Stock of every SKU after each frame.
+  const keadaan = [];
+  let kini = Object.fromEntries(Object.entries(R.sku).map(([k, v]) => [k, v.awal]));
+  for (const f of R.frame) { kini = {...kini}; for (const u of f.ubah) kini[u.sku] = u.baru; keadaan.push(kini); }
+  const perRak = st => {
+    const nilai = {}, status = {};
+    for (const [k, v] of Object.entries(R.sku)) {
+      nilai[v.rak] = (nilai[v.rak] || 0) + st[k];
+      const x = st[k] <= 0 ? "habis" : st[k] <= v.alert ? "menipis" : "aman";
+      if (!status[v.rak] || URUT.indexOf(x) < URUT.indexOf(status[v.rak])) status[v.rak] = x;
+    }
+    return {nilai, status};
+  };
+  const maks = Math.max(1, ...keadaan.flatMap(st => Object.values(perRak(st).nilai)));
+  const level = v => v <= 0 ? 0 : Math.max(1, Math.min(SKALA, Math.ceil(Math.sqrt(v / maks) * SKALA)));
+
+  let posisi = AKHIR;
+  window.stokSaatItu = sku => posisi === AKHIR || !(sku in keadaan[posisi]) ? null : keadaan[posisi][sku];
+  window.saatItu = () => R.frame[posisi].waktu;
+
+  document.getElementById("w-ticks").append(...R.frame.map((f, i) => {
+    const t = el("i", {"data-jenis": f.jenis || "Awal", title: `${f.waktu} · ${f.keterangan}`});
+    t.style.left = `${AKHIR ? i / AKHIR * 100 : 0}%`;
+    return t;
+  }));
+
+  const tunjukkan = (s, apa) => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    s.classList.remove("denyut"); void s.offsetWidth; s.classList.add("denyut");
+    const label = el("span", {class: "apung " + (apa >= 0 ? "naik" : "turun"), text: (apa >= 0 ? "+" : "−") + Math.abs(apa)});
+    s.append(label);
+    setTimeout(() => label.remove(), 1500);
+  };
+
+  function ke(i, animasi) {
+    posisi = i;
+    geser.value = i;
+    const f = R.frame[i];
+    root.classList.toggle("mode-waktu", i !== AKHIR);
+    document.getElementById("tag-waktu").textContent = "RIWAYAT · " + f.waktu.toUpperCase();
+    document.getElementById("w-tgl").textContent = f.waktu;
+    document.getElementById("w-ket").textContent = f.keterangan;
+    document.getElementById("w-ubah").textContent = f.ubah.slice(0, 4).map(u =>
+      `${u.sku} ${u.n >= 0 ? "+" : "−"}${Math.abs(u.n)} → ${u.baru}` + (u.selisih ? ` (selisih ${u.selisih > 0 ? "+" : "−"}${Math.abs(u.selisih)})` : "")
+    ).join(" · ") + (f.ubah.length > 4 ? ` · +${f.ubah.length - 4} lagi` : "");
+    if (i === AKHIR) {  // now: exactly what the server drew (status there also counts allocations)
+      for (const [s, a] of asli) { s.dataset.status = a.status; s.dataset.lvlStok = a.lvl; s.querySelector(".v-stok").textContent = a.stok; }
+      for (const [k, n] of Object.entries(asliN)) document.querySelector(`[data-n="${k}"]`).textContent = n;
+    } else {
+      const {nilai, status} = perRak(keadaan[i]);
+      const hitung = {habis: 0, menipis: 0, aman: 0, kosong: 0};
+      for (const s of sel) {
+        const r = s.dataset.rak;
+        const st = status[r] || "kosong";
+        s.dataset.status = st;
+        s.dataset.lvlStok = level(nilai[r] || 0);
+        s.querySelector(".v-stok").textContent = nilai[r] || 0;
+        s.querySelector(".v-status").textContent = {habis: "✕", menipis: "!", aman: "✓", kosong: "·"}[st];
+        hitung[st]++;
+      }
+      for (const [k, n] of Object.entries(hitung)) { const e = document.querySelector(`[data-n="${k}"]`); if (e) e.textContent = n; }
+    }
+    if (i === AKHIR) for (const [s, a] of asli) s.querySelector(".v-status").textContent = {habis: "✕", menipis: "!", aman: "✓", kosong: "·"}[a.status];
+    if (animasi) {
+      const per = {};
+      for (const u of f.ubah) { const r = R.sku[u.sku]?.rak; if (r) per[r] = (per[r] || 0) + u.n + (u.selisih || 0); }
+      for (const [r, n] of Object.entries(per)) {
+        const s = document.querySelector(`.sel[data-rak="${CSS.escape(r)}"]`);
+        if (s && n) tunjukkan(s, n);
+      }
+    }
+    if (terpilih) tampilkan(terpilih);
+  }
+  window.keSekarang = () => { berhenti(); ke(AKHIR, false); };
+
+  let jalan = null;
+  function berhenti() { clearInterval(jalan); jalan = null; putar.textContent = "▶ Putar riwayat"; }
+  putar.addEventListener("click", () => {
+    if (jalan) return berhenti();
+    if (posisi === AKHIR) ke(0, false);
+    putar.textContent = "⏸ Jeda";
+    jalan = setInterval(() => { if (posisi >= AKHIR) return berhenti(); ke(posisi + 1, true); }, 1300);
+  });
+  geser.addEventListener("input", () => { berhenti(); const i = +geser.value; ke(i, i === posisi + 1); });
+  // #t=3 opens the map at frame 3, so a moment in the history can be shared as a link.
+  const awal = +(location.hash.match(/^#t=(\d+)$/) || [])[1];
+  ke(Number.isInteger(awal) && awal <= AKHIR ? awal : AKHIR, false);
 })();
 </script>
 {% endblock %}

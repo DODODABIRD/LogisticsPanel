@@ -647,6 +647,20 @@ class DenahTest(AlurTest):
         satu = denah.denah("Uji", pesanan="P-3")
         self.assertEqual([(s.rak, s.unit) for s in satu.rute], [("U-1", 5)])
 
+    def test_history_frames(self):
+        sku = m.RiwayatStokSku.objects.create(nomor_sku="UJI-A", gudang=self.gudang, nomorrak="U-1", judul_sku="x")
+        for nodaftar, awal, ubah, hari in (("Z", 20, -5, 3), ("M", 15, -5, 2), ("A", 17, -3, 1)):
+            h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar, jenis="Penjualan",
+                                                        nama_toko_marketplace=m.TokoMarketplace.objects.first())
+            m.RiwayatStokDetail.objects.create(nodaftar=h, nomor_sku=sku, stok_awal=awal, perubahan=ubah,
+                                               waktu=timezone.now() - timedelta(days=hari))
+        r = denah.riwayat("Uji")
+        self.assertEqual({k: v["awal"] for k, v in r["sku"].items()}, {"UJI-A": 20, "UJI-B": 10})  # B: no history
+        self.assertEqual([f["keterangan"].split(" · ")[-1] for f in r["frame"][1:-1]], ["No. Z", "No. M", "No. A"])
+        # 10 -> 17 before A happened without a line of its own: the same gap Kartu Stok shows.
+        self.assertEqual(r["frame"][3]["ubah"], [{"sku": "UJI-A", "n": -3, "baru": 14, "selisih": 7}])
+        self.assertEqual(r["frame"][-1]["ubah"], [{"sku": "UJI-A", "n": -4, "baru": 10, "selisih": 0}])  # On Hand 10
+
     def test_page(self):
         self.susun()
         r = self.client.get(reverse("denah-gudang"), {"gudang": "Uji", "rute": "1"})
@@ -707,6 +721,20 @@ class DenahTest(AlurTest):
 
         satu = denah.denah("Uji", pesanan="P-3")
         self.assertEqual([(s.rak, s.unit) for s in satu.rute], [("U-1", 5)])
+
+    def test_history_frames(self):
+        sku = m.RiwayatStokSku.objects.create(nomor_sku="UJI-A", gudang=self.gudang, nomorrak="U-1", judul_sku="x")
+        for nodaftar, awal, ubah, hari in (("Z", 20, -5, 3), ("M", 15, -5, 2), ("A", 17, -3, 1)):
+            h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar, jenis="Penjualan",
+                                                        nama_toko_marketplace=m.TokoMarketplace.objects.first())
+            m.RiwayatStokDetail.objects.create(nodaftar=h, nomor_sku=sku, stok_awal=awal, perubahan=ubah,
+                                               waktu=timezone.now() - timedelta(days=hari))
+        r = denah.riwayat("Uji")
+        self.assertEqual({k: v["awal"] for k, v in r["sku"].items()}, {"UJI-A": 20, "UJI-B": 10})  # B: no history
+        self.assertEqual([f["keterangan"].split(" · ")[-1] for f in r["frame"][1:-1]], ["No. Z", "No. M", "No. A"])
+        # 10 -> 17 before A happened without a line of its own: the same gap Kartu Stok shows.
+        self.assertEqual(r["frame"][3]["ubah"], [{"sku": "UJI-A", "n": -3, "baru": 14, "selisih": 7}])
+        self.assertEqual(r["frame"][-1]["ubah"], [{"sku": "UJI-A", "n": -4, "baru": 10, "selisih": 0}])  # On Hand 10
 
     def test_page(self):
         self.susun()

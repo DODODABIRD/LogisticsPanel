@@ -11,6 +11,7 @@ from datetime import timedelta
 
 from django.db.models import Count, Sum
 from django.utils import timezone
+from django.utils.formats import date_format
 
 from . import models as m
 
@@ -237,8 +238,9 @@ def _susun(d, sel):
 
 
 def _rute(d, sel, pesanan):
+    # Raw keys: ordering by the FK itself would follow Pesanan's Meta.ordering (newest first).
     qs = (m.OutboundDetailPesanan.objects.filter(skugudang__warehouse=d.gudang)
-          .select_related("skugudang").order_by("nomorpesanan", "skugudang"))
+          .select_related("skugudang").order_by("nomorpesanan_id", "skugudang_id"))
     qs = qs.filter(nomorpesanan=pesanan) if pesanan else qs.filter(nomorpesanan__statuspesanan="Diproses")
     per_rak = defaultdict(dict)
     pesanan_ada = set()
@@ -262,4 +264,48 @@ def ringkas_rute(d):
             "sku": sum(len(s.barang) for s in d.rute)}
 
 
-__all__ = ["SKALA", "METRIK", "STATUS", "LABEL_STATUS", "baca_nama", "urutan_jalan", "daftar_gudang", "denah", "ringkas_rute"]
+# ---------- time travel ----------
+
+def riwayat(gudang):
+    """The stock history of one Gudang as frames to replay on the map.
+
+    {"sku": {sku: {"rak", "alert", "awal"}}, "frame": [{"waktu", "jenis", "keterangan", "ubah": [...]}]}
+    Frame 0 is the stock before the first history line; each next frame is one No. Daftar
+    (a purchase or a sale) and gives every SKU it changed its new stock. The last frame is
+    now: it moves every SKU to its On Hand, which also shows changes nobody recorded.
+    On Hand is used because the ERD keeps no history of Order Allocated or Promo Reserved.
+    """
+    inv = {i.pk: i for i in m.InventoryList.objects.filter(warehouse=gudang)}
+    baris = list(m.RiwayatStokDetail.objects.filter(nomor_sku__in=inv)
+                 .select_related("nodaftar").order_by("waktu", "nodaftar", "nomor_sku"))
+    awal = {}
+    for b in baris:
+        awal.setdefault(b.nomor_sku_id, b.stok_awal)
+    data = {"sku": {k: {"rak": i.shelf, "alert": i.stock_alert, "awal": awal.get(k, i.on_hand)}
+                    for k, i in inv.items()},
+            "frame": [{"waktu": "Awal", "jenis": "", "keterangan": "Stok sebelum riwayat pertama", "ubah": []}]}
+    stok = {k: v["awal"] for k, v in data["sku"].items()}
+
+    per_daftar = {}   # first time a No. Daftar appears -> its lines, in time order
+    for b in baris:
+        per_daftar.setdefault(b.nodaftar_id, []).append(b)
+    for nodaftar, lines in per_daftar.items():
+        h = lines[0].nodaftar
+        bagian = [h.jenis, h.nama_toko_marketplace_id, f"No. {nodaftar}"]
+        ubah = []
+        for b in lines:
+            # selisih: units that changed since the previous line without a line of their own (as in Kartu Stok)
+            ubah.append({"sku": b.nomor_sku_id, "n": b.perubahan, "baru": b.stokbaru,
+                         "selisih": b.stok_awal - stok[b.nomor_sku_id]})
+            stok[b.nomor_sku_id] = b.stokbaru
+        data["frame"].append({"waktu": date_format(timezone.localtime(lines[0].waktu), "j M Y H:i"),
+                              "jenis": h.jenis, "keterangan": " · ".join(x for x in bagian if x), "ubah": ubah})
+
+    sisa = [{"sku": k, "n": i.on_hand - stok[k], "baru": i.on_hand, "selisih": 0} for k, i in inv.items() if i.on_hand != stok[k]]
+    data["frame"].append({"waktu": "Sekarang", "jenis": "Sekarang",
+                          "keterangan": "Stok saat ini" + (" (termasuk perubahan tanpa riwayat)" if sisa else ""),
+                          "ubah": sisa})
+    return data
+
+
+__all__ = ["riwayat", "SKALA", "METRIK", "STATUS", "LABEL_STATUS", "baca_nama", "urutan_jalan", "daftar_gudang", "denah", "ringkas_rute"]
