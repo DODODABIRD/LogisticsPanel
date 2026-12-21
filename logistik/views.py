@@ -20,7 +20,7 @@ from django import forms
 
 from . import models as m
 from . import services
-from .registry import KOLOM_RUPIAH, SLUG_BY_MODEL, TABLES
+from .registry import KOLOM_RUPIAH, SLUG_BY_MODEL, TABLES, UTAMA
 
 
 def _table(slug):
@@ -117,12 +117,15 @@ def _form_class(model, editing):
 def dashboard(request):
     counts = [(slug, model._meta.verbose_name_plural, model.objects.count())
               for slug, (model, _) in TABLES.items()]
+    counts_utama = [c for c in counts if c[0] in UTAMA]
+    counts_lain = [c for c in counts if c[0] not in UTAMA]
     stok_menipis = (m.InventoryList.objects.filter(available_for_warehouse__lte=F("stock_alert"))
                     .order_by("available_for_warehouse")[:10])
     pesanan_terbaru = m.OutboundPesanan.objects.select_related("namatoko")[:8]
     pesanan_per_status = services.jumlah_per_status(services.PESANAN)
     return render(request, "logistik/dashboard.html", {
-        "counts": counts,
+        "counts_utama": counts_utama,
+        "counts_lain": counts_lain,
         "stok_menipis": [(i, _pk_url(i)) for i in stok_menipis],
         "pesanan_terbaru": [(o, _pk_url(o)) for o in pesanan_terbaru],
         "pesanan_per_status": pesanan_per_status,

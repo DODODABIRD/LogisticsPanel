@@ -13,10 +13,21 @@
 </div>
 
 <div class="grid">
-  {% for s, label, n in counts %}
+  {% for s, label, n in counts_utama %}
   <a class="card stat" href="{% url 'list' s %}"><div class="n">{{ n }}</div><div class="l">{{ label }}</div></a>
   {% endfor %}
 </div>
+
+{% if counts_lain %}
+<details class="more-tables">
+  <summary>Tampilkan semua tabel ({{ counts_lain|length }} lainnya)</summary>
+  <div class="grid">
+    {% for s, label, n in counts_lain %}
+    <a class="card stat" href="{% url 'list' s %}"><div class="n">{{ n }}</div><div class="l">{{ label }}</div></a>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
 
 <h2>Pesanan terbaru</h2>
 <div class="table-wrap">

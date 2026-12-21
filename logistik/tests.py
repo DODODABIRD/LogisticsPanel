@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from . import models as m
 from . import services
-from .registry import TABLES
+from .registry import TABLES, UTAMA
 from .views import _kode, _pk_url
 
 # Test-only account; real accounts are created by hand, never in code.
@@ -244,6 +244,17 @@ class CrudPagesTest(TestCase):
     def test_search_finds_parent_key(self):
         r = self.client.get(reverse("list", args=["rak-sku"]), {"q": "7RHX"})
         self.assertContains(r, "1 data")
+
+    def test_dashboard_shows_essential_tables_first(self):
+        r = self.client.get(reverse("dashboard"))
+        utama = [s for s, *_ in r.context["counts_utama"]]
+        lain = [s for s, *_ in r.context["counts_lain"]]
+        self.assertEqual(set(utama), set(UTAMA))
+        self.assertEqual(set(utama) | set(lain), set(TABLES))
+        self.assertContains(r, "Tampilkan semua tabel")
+        # Every table is still reachable from the dashboard.
+        for slug in TABLES:
+            self.assertContains(r, f'href="{reverse("list", args=[slug])}"')
 
     def test_pages_show_who_is_logged_in(self):
         r = self.client.get(reverse("dashboard"))

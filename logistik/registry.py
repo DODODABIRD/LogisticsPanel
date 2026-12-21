@@ -48,6 +48,9 @@ GRUP = {
 TABLES = {slug: isi for tabel in GRUP.values() for slug, isi in tabel.items()}
 SLUG_BY_MODEL = {model: slug for slug, (model, _) in TABLES.items()}
 
+# Tables whose count the dashboard shows up front; the rest sit behind "Tampilkan semua tabel".
+UTAMA = ["gudang", "inventory", "pemasok", "pembelian", "toko", "pesanan"]
+
 # Decimal columns shown as Rupiah; other decimals are weights, sizes and rates.
 KOLOM_RUPIAH = {"ongkos_kirim", "biaya_lainnya", "harga_total", "biaya_dibagi_tunggal", "voucher", "totalpesanan",
                 "hargasatuan", "subtotal_produk"}
