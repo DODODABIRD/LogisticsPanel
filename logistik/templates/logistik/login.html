@@ -45,6 +45,13 @@
         <input type="hidden" name="next" value="{{ next }}">
         <button class="btn primary" type="submit">Masuk</button>
       </form>
+      {% if demo_login %}
+      <form method="post" action="{% url 'login-tamu' %}" style="margin-top:12px;">
+        {% csrf_token %}
+        <button class="btn" type="submit">Masuk sebagai Tamu</button>
+        <p class="muted" style="margin:8px 0 0;font-size:13px;">Lihat semua data tanpa akun. Tamu tidak bisa mengubah apa pun.</p>
+      </form>
+      {% endif %}
       <p class="muted" style="margin-top:20px;">Belum punya akun? Minta ke admin panel.</p>
     </div>
   </section>

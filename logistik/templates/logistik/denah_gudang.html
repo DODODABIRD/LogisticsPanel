@@ -213,7 +213,7 @@
     </section>
     {% endif %}
 
-    {% if not d.lorong and not d.lain %}<p class="muted">Gudang ini belum punya Rak Area. <a href="{% url 'create' 'rak-area' %}?gudang={{ d.gudang|urlencode }}">+ Tambah rak</a></p>{% endif %}
+    {% if not d.lorong and not d.lain %}<p class="muted">Gudang ini belum punya Rak Area.{% if not hanya_baca %} <a href="{% url 'create' 'rak-area' %}?gudang={{ d.gudang|urlencode }}">+ Tambah rak</a>{% endif %}</p>{% endif %}
   </div>
 
   <aside class="panel" id="panel" aria-live="polite">

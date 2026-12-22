@@ -6,7 +6,7 @@
     <p class="eyebrow">Master &amp; Operasional Data</p>
     <h1>{{ title }}</h1>
   </div>
-  <a class="btn primary" href="{% url 'create' slug %}">+ Tambah →</a>
+  {% if not hanya_baca %}<a class="btn primary" href="{% url 'create' slug %}">+ Tambah →</a>{% endif %}
 </div>
 <div class="toolbar">
   <form method="get"><input name="q" value="{{ q }}" placeholder="Cari..."><button class="btn">Cari</button></form>
@@ -15,11 +15,11 @@
 </div>
 <div class="table-wrap">
 <table>
-  <tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}<th></th></tr>
+  <tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}{% if not hanya_baca %}<th></th>{% endif %}</tr>
   {% for pk, cells in rows %}
   <tr>
     {% for cell in cells %}<td>{% if forloop.first %}<a href="{% url 'detail' slug pk %}">{{ cell.0 }}</a>{% else %}{% include "logistik/_cell.html" %}{% endif %}</td>{% endfor %}
-    <td style="white-space:nowrap"><a href="{% url 'update' slug pk %}">Ubah</a> · <a href="{% url 'delete' slug pk %}">Hapus</a></td>
+    {% if not hanya_baca %}<td style="white-space:nowrap"><a href="{% url 'update' slug pk %}">Ubah</a> · <a href="{% url 'delete' slug pk %}">Hapus</a></td>{% endif %}
   </tr>
   {% empty %}<tr><td colspan="{{ headers|length|add:1 }}" class="muted">Tidak ada data.</td></tr>{% endfor %}
 </table>

@@ -21,7 +21,7 @@
   <span class="muted">Urutan rak yang dilewati untuk mengambil semua barang pesanan Diproses.</span>
 </div>
 {% endif %}
-{% if pilih_banyak %}
+{% if pilih_banyak and not hanya_baca %}
 <form id="banyak" method="post" action="{% url 'proses-banyak' %}" class="toolbar card" style="padding:12px 16px;">
   {% csrf_token %}<button class="btn primary">Proses yang dipilih</button>
   <span class="muted">Pesanan terlama diproses dulu. Yang stoknya kurang dilewati.</span>
@@ -29,12 +29,12 @@
 {% endif %}
 <div class="table-wrap">
 <table>
-  <tr>{% if pilih_banyak %}<th><input type="checkbox" aria-label="Pilih semua" onchange="document.querySelectorAll('[name=pilih]').forEach(c => c.checked = this.checked)"></th>{% endif %}{% for j in alur.judul %}<th>{{ j }}</th>{% endfor %}<th>Aksi</th></tr>
+  <tr>{% if pilih_banyak and not hanya_baca %}<th><input type="checkbox" aria-label="Pilih semua" onchange="document.querySelectorAll('[name=pilih]').forEach(c => c.checked = this.checked)"></th>{% endif %}{% for j in alur.judul %}<th>{{ j }}</th>{% endfor %}<th>Aksi</th></tr>
   {% for pk, p in rows %}
   <tr>
-    {% if pilih_banyak %}<td><input type="checkbox" form="banyak" name="pilih" value="{{ p.id }}" aria-label="Pilih {{ p.id }}"></td>{% endif %}
+    {% if pilih_banyak and not hanya_baca %}<td><input type="checkbox" form="banyak" name="pilih" value="{{ p.id }}" aria-label="Pilih {{ p.id }}"></td>{% endif %}
     {% for s in p.sel %}<td>{% if forloop.first %}<a class="mono" href="{% url 'detail' alur.tabel pk %}">{{ s }}</a>{% else %}{{ s }}{% endif %}</td>{% endfor %}
-    <td style="white-space:nowrap">{% for a in p.aksi %}<a class="btn{% if not a.bahaya %} primary{% endif %}" href="{% url url_aksi pk a.kode %}">{{ a.label }}</a> {% empty %}<span class="muted">-</span>{% endfor %}</td>
+    <td style="white-space:nowrap">{% if hanya_baca %}<span class="muted">-</span>{% else %}{% for a in p.aksi %}<a class="btn{% if not a.bahaya %} primary{% endif %}" href="{% url url_aksi pk a.kode %}">{{ a.label }}</a> {% empty %}<span class="muted">-</span>{% endfor %}{% endif %}</td>
   </tr>
   {% empty %}<tr><td colspan="{{ alur.judul|length|add:1 }}" class="muted">Tidak ada {{ alur.nama|lower }}.</td></tr>{% endfor %}
 </table>

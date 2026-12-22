@@ -4,7 +4,11 @@ Every read and write goes through the Django ORM (Model.objects..., form.save(),
 obj.delete()). The only SQL written by hand is in the migrations: two views and some
 PostgreSQL-only constraints and security. The views are read through the ORM too.
 """
+from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import get_user_model, login
+from django.contrib.auth.decorators import login_not_required
+from django.contrib.auth.models import Group
 from django.db import models, transaction
 from django.db.models import ProtectedError, Q
 from django.forms import modelform_factory
@@ -21,6 +25,7 @@ from django import forms
 from . import denah
 from . import models as m
 from . import services
+from .middleware import GRUP_HANYA_BACA
 from .registry import KOLOM_RUPIAH, SLUG_BY_MODEL, TABLES, UTAMA
 
 
@@ -431,3 +436,18 @@ def denah_gudang_view(request):
         "skala_js": denah.LEVEL,
         "legenda": [(st, *denah.LABEL_STATUS[st], d.hitung[st]) for st in denah.STATUS],
     })
+
+
+@login_not_required
+@require_POST
+def login_tamu(request):
+    """The demo guest: one shared read-only account with no password. Off unless DEMO_LOGIN=1."""
+    if not settings.DEMO_LOGIN:
+        raise Http404
+    tamu, _ = get_user_model().objects.get_or_create(username="tamu")
+    tamu.set_unusable_password()
+    tamu.is_staff = tamu.is_superuser = False
+    tamu.save()
+    tamu.groups.add(Group.objects.get_or_create(name=GRUP_HANYA_BACA)[0])
+    login(request, tamu, backend="django.contrib.auth.backends.ModelBackend")
+    return redirect("dashboard")

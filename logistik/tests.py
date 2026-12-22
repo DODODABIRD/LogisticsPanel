@@ -12,16 +12,18 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
-from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.urls import resolve, reverse
 from django.utils import timezone
 
 from . import denah
 from . import denah
 from . import models as m
 from . import services
+from .middleware import GRUP_HANYA_BACA, HALAMAN_UBAH
 from .registry import TABLES, UTAMA
 from .views import _kode, _pk_url
 
@@ -1075,3 +1077,90 @@ class LoginWallTest(TestCase):
         r = self.client.get("/admin/")
         self.assertRedirects(r, "/admin/login/?next=/admin/")
         self.assertEqual(self.client.get("/admin/login/").status_code, 200)
+
+
+class HanyaBacaTest(TestCase):
+    """A user in the "Hanya Baca" group sees every page but can change nothing."""
+
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed", stdout=StringIO())
+        cls.staf = get_user_model().objects.create_user(**STAFF)
+        cls.tamu = get_user_model().objects.create_user("tamu-uji")
+        cls.tamu.groups.add(Group.objects.create(name=GRUP_HANYA_BACA))
+
+    def setUp(self):
+        self.client.force_login(self.tamu)
+        buka_kunci()
+
+    def test_every_page_opens_except_the_forms(self):
+        for url in panel_urls():
+            with self.subTest(url=url):
+                r = self.client.get(url)
+                if resolve(url.split("?")[0]).url_name in HALAMAN_UBAH:
+                    self.assertRedirects(r, reverse("dashboard"), fetch_redirect_response=False)
+                else:
+                    self.assertEqual(r.status_code, 200)
+
+    def test_blocked_page_says_why_and_goes_back(self):
+        asal = reverse("list", args=["gudang"])
+        r = self.client.get(reverse("create", args=["gudang"]), HTTP_REFERER=f"http://testserver{asal}", follow=True)
+        self.assertRedirects(r, f"http://testserver{asal}")
+        self.assertContains(r, "Akun tamu hanya bisa melihat data")
+        r = self.client.get(reverse("create", args=["gudang"]), HTTP_REFERER="https://contoh.com/")
+        self.assertRedirects(r, reverse("dashboard"), fetch_redirect_response=False)
+
+    def test_posts_change_nothing(self):
+        gudang = m.Gudang.objects.first()
+        jumlah = m.Gudang.objects.count()
+        self.client.post(reverse("create", args=["gudang"]), {"nama_gudang": "Tamu", "alamat": "Tamu"})
+        self.client.post(reverse("update", args=["gudang", _pk_url(gudang)]), {"nama_gudang": gudang.pk, "alamat": "Diubah"})
+        self.client.post(reverse("delete", args=["gudang", _pk_url(gudang)]))
+        self.assertEqual(m.Gudang.objects.count(), jumlah)
+        self.assertEqual(m.Gudang.objects.get(pk=gudang.pk).alamat, gudang.alamat)
+        p = m.OutboundPesanan.objects.first()
+        self.client.post(reverse("proses-banyak"), {"pilih": [p.pk]})
+        aksi = next(iter(services.PESANAN.aksi))
+        self.client.post(reverse("proses-pesanan-aksi", args=[_pk_url(p), aksi]))
+        self.assertEqual(m.OutboundPesanan.objects.get(pk=p.pk).statuspesanan, "Baru")
+
+    def test_write_buttons_hidden_for_guest_only(self):
+        gudang = m.Gudang.objects.first()
+        halaman = [reverse("list", args=["gudang"]), reverse("detail", args=["gudang", _pk_url(gudang)]),
+                   reverse("saran-pembelian"), reverse("proses-pesanan") + "?status=Baru"]
+        tanda = ["/tambah/", "/ubah/", "/hapus/", reverse("proses-banyak"), 'name="pilih"']
+        for url in halaman:
+            with self.subTest(url=url):
+                teks = self.client.get(url).content.decode()
+                self.assertFalse([t for t in tanda if t in teks])
+                self.assertIn("Tamu (hanya baca)", teks)
+        self.client.force_login(self.staf)
+        teks = "".join(self.client.get(url).content.decode() for url in halaman)
+        for t in tanda:
+            self.assertIn(t, teks)
+        self.assertNotIn("Tamu (hanya baca)", teks)
+
+    def test_guest_can_log_out(self):
+        r = self.client.post(reverse("logout"))
+        self.assertRedirects(r, reverse("login"))
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 302)
+
+
+class LoginTamuTest(TestCase):
+    @override_settings(DEMO_LOGIN=False)
+    def test_off_by_default(self):
+        self.assertNotContains(self.client.get(reverse("login")), "Masuk sebagai Tamu")
+        self.assertEqual(self.client.post(reverse("login-tamu")).status_code, 404)
+        self.assertFalse(get_user_model().objects.filter(username="tamu").exists())
+
+    @override_settings(DEMO_LOGIN=True)
+    def test_guest_button_logs_in_read_only(self):
+        self.assertContains(self.client.get(reverse("login")), "Masuk sebagai Tamu")
+        self.assertEqual(self.client.get(reverse("login-tamu")).status_code, 405)
+        for _ in range(2):  # a second guest reuses the same account
+            r = self.client.post(reverse("login-tamu"))
+            self.assertRedirects(r, reverse("dashboard"))
+        tamu = get_user_model().objects.get(username="tamu")
+        self.assertTrue(tamu.groups.filter(name=GRUP_HANYA_BACA).exists())
+        self.assertFalse(tamu.has_usable_password() or tamu.is_staff or tamu.is_superuser)
+        self.assertContains(self.client.get(reverse("dashboard")), "Tamu (hanya baca)")

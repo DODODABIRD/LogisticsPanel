@@ -65,7 +65,8 @@ under **Settings** → **Collaborators** so they can push.
 ## Staff accounts
 
 Every page of the panel needs a login; there is no public page except the login page itself.
-Accounts are made by hand and are never created by `seed` or stored in the repo.
+Accounts are made by hand and are never created by `seed` or stored in the repo (the optional demo guest
+below has no password at all).
 
 - **The panel admin (Orlando)** is the only superuser, created once with `python manage.py createsuperuser`
   while `.env` points at Supabase (step 2).
@@ -74,6 +75,11 @@ Accounts are made by hand and are never created by `seed` or stored in the repo.
   Tick **Staff status** only if that person should also be able to open `/admin/`.
 - **Locally on SQLite**, everyone makes their own account with `python manage.py createsuperuser`;
   it only exists in their own `db.sqlite3`.
+- **The demo guest** (optional): set `DEMO_LOGIN` = `1` in Vercel's Environment Variables and redeploy.
+  The login page then shows **Masuk sebagai Tamu**, which logs in as the shared account `tamu` with no
+  password. The guest can open every page and see all data but cannot add, edit, delete or process
+  anything. Remove the variable (and redeploy) to turn the button off. Any account put in the
+  **Hanya Baca** group under `/admin/` → **Groups** is read-only in the same way.
 
 ## 4. Deploy on Vercel
 
@@ -124,6 +130,8 @@ To undo: `python manage.py migrate logistik 0003`, put the old code back, then `
 - [ ] Take one order from Baru to Dikirim: On Hand drops and Riwayat Stok Detail has a new row
 - [ ] Take one purchase from Dipesan to Selesai: On Hand rises
 - [ ] **Keluar** (logout) sends you back to the login page, and the dashboard needs a login again
+- [ ] With `DEMO_LOGIN=1`: **Masuk sebagai Tamu** opens the dashboard, the menu shows "Tamu (hanya baca)",
+      and there are no Tambah/Ubah/Hapus/Proses buttons. Without it, the button is gone
 - [ ] `/admin/` login works with the superuser account
 
 ## When something goes wrong

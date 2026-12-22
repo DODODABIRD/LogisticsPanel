@@ -71,6 +71,8 @@ MIDDLEWARE = [
     # (and Django admin's own login). Static files are served before this runs.
     "django.contrib.auth.middleware.LoginRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # Users in the "Hanya Baca" group (the demo guest) can look but not change anything.
+    "logistik.middleware.HanyaBacaMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -94,10 +96,13 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "panel.wsgi.application"
 
-# Login wall. Accounts are created by hand (createsuperuser, then /admin/), never in code.
+# Login wall. Accounts are created by hand (createsuperuser, then /admin/), never in code,
+# except the passwordless read-only demo guest (DEMO_LOGIN below).
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "login"
+# DEMO_LOGIN=1 adds a "Masuk sebagai Tamu" button: a read-only guest with no password.
+DEMO_LOGIN = os.environ.get("DEMO_LOGIN", "0") == "1"
 
 
 # Database

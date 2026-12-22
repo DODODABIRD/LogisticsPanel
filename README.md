@@ -41,6 +41,8 @@ python manage.py runserver      # open http://127.0.0.1:8000 and log in
 
 The same account also opens the built-in admin at http://127.0.0.1:8000/admin/. How accounts work on the
 live site is in [DEPLOY.md](DEPLOY.md#staff-accounts).
+For a demo, `DEMO_LOGIN=1` (in `.env` or on Vercel) adds a **Masuk sebagai Tamu** button: a read-only guest
+that sees all data but cannot change anything. Leave it unset to hide the button.
 Tests (every page opens, CRUD works, validation and PROTECT rules hold, the login wall holds): `python manage.py test`.
 
 Deploying to Vercel + Supabase: see **[DEPLOY.md](DEPLOY.md)**.
