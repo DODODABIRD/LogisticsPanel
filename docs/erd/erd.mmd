@@ -1,24 +1,20 @@
 erDiagram
   GUDANG ||--o{ RAK_AREA : contains
-  GUDANG ||--o{ INVENTORY_LIST : stores
   GUDANG ||--o{ INBOUND_PEMBELIAN : receives
-  GUDANG ||--o{ RIWAYAT_STOK_SKU : tracks
-  RAK_AREA ||--o{ RAK_SKU : organizes
   RAK_AREA ||--o{ INVENTORY_LIST : shelves
-  RAK_AREA ||--o{ RIWAYAT_STOK_SKU : logs
   KATEGORI_SEKUNDER ||--o{ KATEGORI_TERSIER : contains
   KATEGORI_TERSIER ||--o{ INVENTORY_LIST : classifies
-  INVENTORY_LIST ||--o{ RAK_SKU : references
+  INVENTORY_LIST ||--o{ INBOUND_DETAIL_PEMBELIAN : received_as
   INVENTORY_LIST ||--o{ OUTBOUND_DETAIL_PESANAN : fulfills
+  INVENTORY_LIST ||--o{ RIWAYAT_STOK_DETAIL : changes
   PEMASOK ||--o{ INBOUND_PEMBELIAN : supplies
   INBOUND_PEMBELIAN ||--o{ INBOUND_DETAIL_PEMBELIAN : contains
-  INBOUND_PRODUCT ||--o{ INBOUND_DETAIL_PEMBELIAN : listed_in
   TOKO_MARKETPLACE ||--o{ OUTBOUND_PESANAN : receives
   TOKO_MARKETPLACE ||--o{ RIWAYAT_STOK_MARKETPLACE : logs
   OUTBOUND_PESANAN ||--o{ OUTBOUND_DETAIL_PESANAN : contains
   PRODUK_MARKETPLACE ||--o{ OUTBOUND_DETAIL_PESANAN : references
-  RIWAYAT_STOK_SKU ||--o{ RIWAYAT_STOK_DETAIL : contains
-  RIWAYAT_STOK_MARKETPLACE ||--o{ RIWAYAT_STOK_DETAIL : contains
+  RIWAYAT_STOK_MARKETPLACE ||--o{ PERISTIWA_STOK : records
+  PERISTIWA_STOK ||--o{ RIWAYAT_STOK_DETAIL : contains
 
   GUDANG {
     string Nama_Gudang PK
@@ -30,11 +26,6 @@ erDiagram
     string Area_Gudang
     string Jenis_Rak
     string Catatan
-  }
-  RAK_SKU {
-    string Gudang PK,FK
-    string Nama_Rak PK,FK
-    string SKU_Gudang PK,FK
   }
   KATEGORI_SEKUNDER {
     string Secondary_Category PK
@@ -57,7 +48,6 @@ erDiagram
     decimal Height_cm
     int On_Hand
     int Order_Allocated
-    int Available_For_Warehouse
     int Promo_Reserved
     int On_The_Way
     int Stock_Alert
@@ -67,6 +57,11 @@ erDiagram
     string SKU_Type
     string Note
   }
+  TOKO_MARKETPLACE {
+    string IDToko PK
+    string Nama_Toko
+    string Marketplace
+  }
   PEMASOK {
     string Pemasok PK
     string Kontak
@@ -74,14 +69,14 @@ erDiagram
   }
   INBOUND_PEMBELIAN {
     string Nomor_Pembelian PK
-    string Gudang_Tujuan FK
-    string Pemasok FK
     string Nomor_Pesanan_1688
+    string Gudang_Tujuan FK
     int Jumlah_Barang
-    decimal Ongkos_Kirim
-    decimal Biaya_Lainnya
+    int Ongkos_Kirim
+    int Biaya_Lainnya
     string Metode_Pembayaran
-    decimal Harga_Total
+    int Harga_Total
+    string Pemasok FK
     string Pembuat
     string Petugas_Pembelian
     string Metode_Pengiriman
@@ -93,28 +88,15 @@ erDiagram
     datetime Waktu_Dibuat
     datetime Waktu_Pemesanan_Marketplace
     string Catatan
-    string Status
-  }
-  INBOUND_PRODUCT {
-    string Nomor_SKU PK
-    string Nama
-    string Tautan_Gambar
-    decimal Berat_g
-    decimal Panjang_cm
-    decimal Lebar_cm
-    decimal Tinggi_cm
+    string Status_Pembelian
   }
   INBOUND_DETAIL_PEMBELIAN {
     string Nomor_Pembelian PK,FK
     string Nomor_SKU PK,FK
     int Jumlah_Pembelian
-    decimal Biaya_Dibagi_Tunggal
+    int Biaya_Dibagi_Tunggal
     int Jumlah_Diterima
     int Jumlah_Penerimaan_Pembelian
-  }
-  TOKO_MARKETPLACE {
-    string Nama_Toko PK
-    string Marketplace
   }
   PRODUK_MARKETPLACE {
     string ProductID PK
@@ -123,12 +105,12 @@ erDiagram
   }
   OUTBOUND_PESANAN {
     string NomorPesanan PK
-    string NamaToko FK
     string StatusPesanan
+    string IDToko FK
     datetime WaktuPesanan
     string NamaPembeli
     decimal Voucher
-    decimal TotalPesanan
+    int TotalPesanan
     string Metode_Pembayaran
   }
   OUTBOUND_DETAIL_PESANAN {
@@ -136,27 +118,23 @@ erDiagram
     string SKUGudang PK,FK
     int Jumlah
     decimal HargaSatuan
-    decimal Subtotal_Produk
     string ProductID FK
-  }
-  RIWAYAT_STOK_SKU {
-    string Nomor_SKU PK
-    string NomorRak FK
-    string Gudang FK
-    string Judul_SKU
   }
   RIWAYAT_STOK_MARKETPLACE {
     string NoDaftar PK
-    string Nama_Toko_Marketplace FK
     string NoPaket
+    string IDToko FK
+  }
+  PERISTIWA_STOK {
+    string NoDaftar PK,FK
+    string Jenis PK
     string Akun
-    string Jenis
   }
   RIWAYAT_STOK_DETAIL {
     string NoDaftar PK,FK
+    string Jenis PK,FK
     string Nomor_SKU PK,FK
     int Stok_Awal
     int Perubahan
-    int StokBaru
     datetime Waktu
   }

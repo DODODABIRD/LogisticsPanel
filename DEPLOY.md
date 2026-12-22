@@ -36,14 +36,14 @@ copy .env.example .env               # macOS/Linux: cp .env.example .env  (skip 
 Open `.env` and set `DATABASE_URL` to the **Session pooler** string (port 5432). Then:
 
 ```bash
-python manage.py migrate             # creates the 17 tables (+ Django's own) in Supabase
-python manage.py seed                # the team's data: run this ONCE, see the warning below
+python manage.py migrate             # creates the 15 tables (+ Django's own) in Supabase
+python manage.py seed                # the team's data: wipes and reloads every table, see the warning below
 python manage.py createsuperuser     # your own login (required: every page needs one)
 python manage.py runserver           # log in at http://127.0.0.1:8000 and check it shows Supabase data
 ```
 
-> ⚠️ **Never run `seed` against Supabase again after the first time.** It deletes every row in all
-> 17 tables before inserting the data from `logistik/data/insertgroup4.sql`, so it would wipe everything the team has entered.
+> ⚠️ **Never run `seed` against Supabase again after the first time, except after a schema change.** It deletes every row in all
+> 15 tables before inserting the data from `logistik/data/insertgroup4.sql`, so it would wipe everything the team has entered.
 > Before running `seed` on your laptop, check that `DATABASE_URL` in your `.env` is empty (SQLite).
 
 All of this is sample data for the demo (see [About the data](README.md#about-the-data)). The people in it are real,
@@ -104,7 +104,11 @@ New tables need Row Level Security too: copy the `khusus_postgres` step from mig
 Migration `0006` creates two views on top of the tables. PostgreSQL refuses to change or remove a column a view uses, so a
 migration that does that must drop the views first and create them again afterwards (`0007` shows how).
 
-### One-time switch to the 17-table ERD
+### Switching to the 15-table ERD
+
+The team replaced the 17-table ERD with a 15-table one ([ADR 0003](docs/adr/0003-erd-15-tabel-tim.md)). The database must be reloaded: after the new code is pushed, run `python manage.py migrate`, then `python manage.py seed` with `.env` pointing at Supabase (`seed` wipes and reloads all tables, so the data on Supabase is replaced by the team's new data; masked file, or `--berkas logistik/data/insertgroup4.asli.sql` for the real one). Then run `python manage.py siapkan_demo` if the demo rows are needed.
+
+### One-time switch to the 17-table ERD (history)
 
 Migration `0004` **deletes the old 12 tables and their data**. Logins are kept. Do this once:
 
@@ -121,7 +125,7 @@ To undo: `python manage.py migrate logistik 0003`, put the old code back, then `
 
 - [ ] Opening the site while logged out shows the **Masuk** (login) page, not the dashboard
 - [ ] A wrong password shows "Username atau password salah"; your real account logs you in
-- [ ] Dashboard loads, the menu shows 17 tables, and your username shows at the bottom of the menu
+- [ ] Dashboard loads, the menu shows 15 tables, and your username shows at the bottom of the menu
 - [ ] Page styling (CSS) loads on the login page and the dashboard
 - [ ] Each list page opens; search works
 - [ ] Add a Gudang, edit it, delete it

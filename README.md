@@ -2,7 +2,7 @@
 
 Website for the Database Technology final project (Output 5: website with an ORM). Staff of a business that
 sells its own stock on marketplaces use it to manage warehouses, shelves, stock, purchases and orders.
-All 17 tables from the ERD (`docs/erd/erd.mmd`) are Django ORM models with seed data and working
+All 15 tables from the ERD (`docs/erd/erd.mmd`) are Django ORM models with seed data and working
 list / detail / create / edit / delete screens.
 
 ## About the data
@@ -33,8 +33,8 @@ python -m venv venv
 # Windows:  venv\Scripts\activate      macOS/Linux:  source venv/bin/activate
 pip install -r requirements.txt
 # optional: copy .env.example to .env and set DATABASE_URL to use Supabase instead of SQLite
-python manage.py migrate        # create the 17 tables from the models
-python manage.py seed           # fill them with the team's data (WIPES all 17 tables first; careful when .env points at Supabase)
+python manage.py migrate        # create the 15 tables from the models
+python manage.py seed           # fill them with the team's data (WIPES all 15 tables first; run it again after every schema change; careful when .env points at Supabase)
 python manage.py createsuperuser  # your login: every page needs one
 python manage.py runserver      # open http://127.0.0.1:8000 and log in
 ```
@@ -51,8 +51,8 @@ Deploying to Vercel + Supabase: see **[DEPLOY.md](DEPLOY.md)**.
 
 ```
 panel/settings.py                      database (DATABASE_URL or SQLite), language (id), timezone, Vercel settings
-logistik/models.py                     the 17 ORM models = the ERD (Output 3 must match this file)
-logistik/migrations/0005_erd_17_tabel.py   SQL schema of the current ERD (screenshot for Output 2)
+logistik/models.py                     the 15 ORM models = the ERD (Output 3 must match this file)
+logistik/migrations/                  0008_erd_15_tabel.py holds the SQL schema of the current 15-table ERD (screenshot for Output 2); 0005 was the 17-table one
 logistik/migrations/0006_view_saran_dan_kartu_stok.py   SQL of the two views behind Saran Pembelian and Kartu Stok
 logistik/migrations/0001 to 0004       the old 12-table schema and its removal; keep them, the live database needs them
 logistik/registry.py                   which tables show in the menu and which columns the list shows
@@ -60,7 +60,7 @@ logistik/services.py                   order and purchase rules and queries; the
 logistik/views.py                      one set of CRUD views reused for all tables, plus the two Proses screens
 logistik/templates/logistik/           HTML pages (base layout, dashboard, list, detail, form, delete)
 logistik/data/insertgroup4.sql         the team's data as INSERT statements, with personal details masked (this repo is public)
-logistik/management/commands/seed.py   loads that file into the 17 tables; --berkas loads another one
+logistik/management/commands/seed.py   loads that file into the 15 tables; --berkas loads another one
 logistik/management/commands/hitung_ulang_allocated.py   recalculates Order Allocated from the orders (--simpan to save)
 logistik/management/commands/siapkan_demo.py   demo rows with fixed numbers (--hapus removes them); safe on the live database
 logistik/tests.py                      ERD check, smoke tests and flow tests (Juleo / QA)
@@ -69,7 +69,7 @@ docs/adr/                              decisions and their consequences
 ```
 
 Show the actual SQL Django generated (good for Output 2):
-`python manage.py sqlmigrate logistik 0005`
+`python manage.py sqlmigrate logistik 0008`
 
 ## Proses Pesanan and Proses Pembelian
 
@@ -99,10 +99,10 @@ coordinates. Code: `logistik/denah.py`.
 |---|---|
 | Table `OUTBOUND_PESANAN` | `class OutboundPesanan(models.Model)` with `db_table = "outbound_pesanan"` |
 | PK `NomorPesanan` (string) | `nomorpesanan = CharField(primary_key=True)`, typed in on create |
-| FK `NamaToko` | `ForeignKey(TokoMarketplace, db_column="namatoko")` |
-| Two-part PK, e.g. `RAK_AREA` | `CompositePrimaryKey("gudang", "nama_rak")` |
-| FK to a two-part PK (`Warehouse` + `Shelf`) | `ForeignObject`, plus a real constraint from migration 0005 on PostgreSQL |
-| `Available_For_Warehouse`, `Subtotal_Produk`, `StokBaru` | `GeneratedField`: a real column the database calculates |
+| FK `IDToko` | `ForeignKey(TokoMarketplace, db_column="idtoko")` |
+| Two-part PK, e.g. `RAK_AREA` or `PERISTIWA_STOK` | `CompositePrimaryKey("gudang", "nama_rak")` (for `PERISTIWA_STOK`: `nodaftar`, `jenis`) |
+| FK to a two-part PK (`Warehouse` + `Shelf`) | `ForeignObject`, plus a real constraint from migration 0008 on PostgreSQL |
+| Available, Subtotal produk, Stok baru | Not columns in the ERD; the app calculates them when it shows them |
 
 Names in the database are the ERD names in lowercase. `python manage.py test` compares every table, column, type, PK and
 FK with `docs/erd/erd.mmd`, so the check "ERD matches the tables 100%" is automatic.
@@ -113,10 +113,10 @@ FK with `docs/erd/erd.mmd`, so the check "ERD matches the tables 100%" is automa
 2. `Jumlah_Penerimaan_Pembelian` = units that arrived; `Jumlah_Diterima` = units accepted into stock. **The team's data
    contradicts this:** there the first one is an amount in Rupiah. The Terima screen still writes units.
 3. A purchase can't be cancelled once something has arrived.
-4. Available = On Hand − Order Allocated − Promo Reserved.
-5. Delete rules: detail lines and Rak SKU go with their parent (CASCADE); anything else still in use can't be deleted (PROTECT).
+4. Available = On Hand − Order Allocated − Promo Reserved (calculated, not stored).
+5. Delete rules: detail lines go with their parent (CASCADE); anything else still in use can't be deleted (PROTECT).
 
-What this ERD can't record is listed in [ADR 0002](docs/adr/0002-erd-17-tabel-stok-sendiri.md).
+What this ERD can't record is listed in [ADR 0002](docs/adr/0002-erd-17-tabel-stok-sendiri.md); the move to 15 tables is [ADR 0003](docs/adr/0003-erd-15-tabel-tim.md).
 
 ## Split the work
 

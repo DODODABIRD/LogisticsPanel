@@ -58,7 +58,7 @@ class Alur:
 
 PESANAN = Alur(
     "proses-pesanan", "pesanan", "Pesanan", m.OutboundPesanan, "statuspesanan", "waktupesanan",
-    ("nomorpesanan", "namapembeli", "namatoko__nama_toko"), ["Nomor Pesanan", "Toko", "Pembeli", "Waktu"],
+    ("nomorpesanan", "namapembeli", "toko__nama_toko", "toko__idtoko"), ["Nomor Pesanan", "Toko", "Pembeli", "Waktu"],
     {a.kode: a for a in [
         Aksi("proses", "Proses", ("Baru",), "Diproses", "Stok untuk pesanan ini akan dialokasikan."),
         Aksi("kemas", "Kemas", ("Diproses",), "Menunggu Pickup", "Barang sudah diambil dari rak dan dikemas."),
@@ -70,7 +70,7 @@ PESANAN = Alur(
     ]})
 
 PEMBELIAN = Alur(
-    "proses-pembelian", "pembelian", "Pembelian", m.InboundPembelian, "status", "waktu_dibuat",
+    "proses-pembelian", "pembelian", "Pembelian", m.InboundPembelian, "status_pembelian", "waktu_dibuat",
     ("nomor_pembelian", "nomor_resi", "nomor_pesanan_1688", "pemasok__pemasok"),
     ["Nomor Pembelian", "Pemasok", "Gudang Tujuan", "Dibuat"],
     {a.kode: a for a in [
@@ -108,7 +108,7 @@ class Ringkasan(Baris):
 def _data_baris(alur, obj):
     status = alur.status(obj)
     if alur is PESANAN:
-        sel = [obj.pk, str(obj.namatoko), obj.namapembeli, obj.waktupesanan]
+        sel = [obj.pk, str(obj.toko), obj.namapembeli, obj.waktupesanan]
     else:
         sel = [obj.pk, obj.pemasok_id, obj.gudang_tujuan_id, obj.waktu_dibuat]
     return {"id": obj.pk, "status": status, "sel": sel,
@@ -116,7 +116,7 @@ def _data_baris(alur, obj):
 
 
 def _semua(alur):
-    return alur.model.objects.select_related("namatoko" if alur is PESANAN else "pemasok")
+    return alur.model.objects.select_related("toko" if alur is PESANAN else "pemasok")
 
 
 def daftar(alur, status, q="", halaman=None):
@@ -151,7 +151,7 @@ def ringkasan(alur, id_):
         for d in obj.detail.select_related("skugudang"):
             inv = d.skugudang
             kurang = r.status == "Baru" and inv.tersedia < d.jumlah
-            r.barang.append({"sel": [str(inv), inv.warehouse_id, inv.shelf, d.jumlah, inv.tersedia],
+            r.barang.append({"sel": [str(inv), inv.warehouse, inv.shelf, d.jumlah, inv.tersedia],
                              "masalah": "Stok kurang" if kurang else ""})
     else:
         r.judul_barang = ["SKU", "Dibeli", "Sudah tiba", "Masuk stok"]
@@ -192,8 +192,8 @@ def _masalah_sku(inv, pembelian):
     """Why goods of this purchase can't go into this stock row, or ""."""
     if inv is None:
         return "SKU belum ada di Inventory List"
-    if inv.warehouse_id != pembelian.gudang_tujuan_id:
-        return f"SKU disimpan di {inv.warehouse_id}, bukan {pembelian.gudang_tujuan_id}"
+    if inv.warehouse != pembelian.gudang_tujuan_id:
+        return f"SKU disimpan di {inv.warehouse}, bukan {pembelian.gudang_tujuan_id}"
     return ""
 
 
@@ -266,18 +266,27 @@ def kemas(pesanan, akun):
     pass  # only the status changes
 
 
+def _catat_riwayat(jenis, akun, toko_id=None, nopaket=None):
+    """A new stock history entry (No. Daftar) with its event (Peristiwa Stok); add the lines with _catat_baris."""
+    riwayat = m.RiwayatStokMarketplace.objects.create(
+        nodaftar=_id_baru(m.RiwayatStokMarketplace, "RWY-"), toko_id=toko_id, nopaket=nopaket)
+    m.PeristiwaStok.objects.create(nodaftar=riwayat, jenis=jenis, akun=akun)
+    return riwayat
+
+
+def _catat_baris(riwayat, jenis, inv, perubahan):
+    m.RiwayatStokDetail.objects.create(nodaftar=riwayat.pk, jenis=jenis, nomor_sku_id=inv.pk,
+                                       stok_awal=inv.on_hand, perubahan=perubahan)
+
+
 @_aksi(PESANAN, "kirim")
 def kirim(pesanan, akun, *, no_paket):
-    riwayat = m.RiwayatStokMarketplace.objects.create(
-        nodaftar=_id_baru(m.RiwayatStokMarketplace, "RWY-"), nama_toko_marketplace_id=pesanan.namatoko_id,
-        nopaket=no_paket, akun=akun, jenis="Penjualan")
+    riwayat = _catat_riwayat("Penjualan", akun, pesanan.toko_id, no_paket)
     for inv, n in _stok_pesanan(pesanan):
         _lepas_alokasi(inv, n)
         if inv.on_hand < n:
             raise AksiDitolak(f"On Hand {inv.pk} hanya {inv.on_hand}, butuh {n}. Periksa Inventory List dulu.")
-        sku, _ = m.RiwayatStokSku.objects.update_or_create(nomor_sku=inv.pk, defaults={
-            "gudang_id": inv.warehouse_id, "nomorrak": inv.shelf, "judul_sku": inv.title})
-        m.RiwayatStokDetail.objects.create(nodaftar=riwayat, nomor_sku=sku, stok_awal=inv.on_hand, perubahan=-n)
+        _catat_baris(riwayat, "Penjualan", inv, -n)
         inv.on_hand -= n
         inv.save(update_fields=["order_allocated", "on_hand"])
 
@@ -309,12 +318,13 @@ def tandai_dikirim(pembelian, akun, *, nomor_resi=""):
 def terima(pembelian, akun, *, jumlah):
     """jumlah = {sku: (units that arrived now, units of those accepted into stock)}.
 
-    No stock history is written yet (ADR 0002).
+    Every receipt with units accepted into stock writes a stock history entry (Pembelian, no shop).
     """
     detail, stok = _stok_pembelian(pembelian)
     if not any(tiba for tiba, _ in jumlah.values()):
         raise AksiDitolak("Isi jumlah tiba untuk minimal satu barang.")
-    for sku, (tiba, diterima) in jumlah.items():
+    riwayat = None
+    for sku, (tiba, diterima) in sorted(jumlah.items()):
         d = detail.get(sku)
         if d is None:
             raise AksiDitolak(f"{sku} tidak ada di pembelian ini.")
@@ -327,6 +337,9 @@ def terima(pembelian, akun, *, jumlah):
         d.jumlah_penerimaan_pembelian += tiba
         d.jumlah_diterima += diterima
         d.save(update_fields=["jumlah_penerimaan_pembelian", "jumlah_diterima"])
+        if diterima:
+            riwayat = riwayat or _catat_riwayat("Pembelian", akun)
+            _catat_baris(riwayat, "Pembelian", inv, diterima)
         inv.on_hand += diterima
         inv.on_the_way = max(inv.on_the_way - tiba, 0)
         inv.save(update_fields=["on_hand", "on_the_way"])
@@ -337,7 +350,7 @@ def terima(pembelian, akun, *, jumlah):
 
 @_aksi(PEMBELIAN, "batalkan")
 def batalkan_pembelian(pembelian, akun):
-    if pembelian.status == "Dikirim":
+    if pembelian.status_pembelian == "Dikirim":
         detail, stok = _stok_pembelian(pembelian, periksa=False)
         for sku, inv in stok.items():
             inv.on_the_way = max(inv.on_the_way - detail[sku].jumlah_pembelian, 0)
@@ -382,17 +395,17 @@ def _pesanan_saring(gudang="", toko=""):
     """Orders, optionally only those of one shop or holding stock of one warehouse."""
     qs = m.OutboundPesanan.objects.all()
     if toko:
-        qs = qs.filter(namatoko_id=toko)
+        qs = qs.filter(toko_id=toko)
     if gudang:
-        qs = qs.filter(pk__in=m.OutboundDetailPesanan.objects.filter(skugudang__warehouse_id=gudang)
+        qs = qs.filter(pk__in=m.OutboundDetailPesanan.objects.filter(skugudang__warehouse=gudang)
                        .values("nomorpesanan_id"))
     return qs
 
 
 def pilihan_filter():
-    """([warehouse names], [shop names]) for the dashboard filter."""
+    """([warehouse names], [(shop id, shop name)]) for the dashboard filter."""
     return (list(m.Gudang.objects.order_by("pk").values_list("pk", flat=True)),
-            list(m.TokoMarketplace.objects.order_by("pk").values_list("pk", flat=True)))
+            list(m.TokoMarketplace.objects.order_by("pk").values_list("pk", "nama_toko")))
 
 
 def pipeline_pesanan(gudang="", toko=""):
@@ -439,9 +452,9 @@ def saran_dashboard(gudang=""):
     """Everything on the Saran Pembelian page (same source), optionally of one warehouse; most units first."""
     qs = saran_pembelian()
     if gudang:
-        qs = qs.filter(sku__warehouse_id=gudang)
+        qs = qs.filter(sku__warehouse=gudang)
     return [SaranBaris(s.pk, s.sku.on_hand, s.sku.order_allocated, s.available, s.stock_alert, s.on_the_way,
-                       s.saran, s.pemasok or "", s.sku.warehouse_id, _alasan(s), s.available <= 0)
+                       s.saran, s.pemasok or "", s.sku.warehouse, _alasan(s), s.available <= 0)
             for s in sorted(qs, key=lambda s: -s.saran)]
 
 
@@ -491,8 +504,8 @@ def _waktu_ringkas(waktu):
 
 
 def pesanan_terbaru(toko="", gudang="", n=8):
-    qs = _pesanan_saring(gudang, toko).select_related("namatoko")[:n]
-    return [PesananRingkas(o.pk, str(o.namatoko), o.namapembeli, _waktu_ringkas(o.waktupesanan), o.statuspesanan)
+    qs = _pesanan_saring(gudang, toko).select_related("toko")[:n]
+    return [PesananRingkas(o.pk, str(o.toko), o.namapembeli, _waktu_ringkas(o.waktupesanan), o.statuspesanan)
             for o in qs]
 
 

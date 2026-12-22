@@ -1,4 +1,4 @@
-"""ORM models for Panel Logistik: one class per table in the 17-table ERD (docs/erd/erd.mmd).
+"""ORM models for Panel Logistik: one class per table in the 15-table ERD (docs/erd/erd.mmd).
 
 Attribute and database names are the ERD names in lowercase (NomorPesanan ->
 nomorpesanan), so SQL written with the ERD's names works in PostgreSQL without
@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import CASCADE, PROTECT, F, Q
+from django.db.models import CASCADE, PROTECT, Q
 from django.utils import timezone
 
 
@@ -26,12 +26,22 @@ def opsional(label, panjang=100):
 
 
 def uang(label, **kw):
-    return models.DecimalField(label, max_digits=14, decimal_places=2, **kw)
+    return models.DecimalField(label, max_digits=19, decimal_places=2, **kw)
+
+
+def rupiah(label, **kw):
+    """Whole Rupiah (INT in the ERD)."""
+    return models.IntegerField(label, default=0, **kw)
 
 
 def ukuran(label, **kw):
-    """A weight or dimension, empty when nobody measured it."""
-    return models.DecimalField(label, max_digits=10, decimal_places=2, null=True, blank=True, **kw)
+    """A weight or dimension; 0 when nobody measured it."""
+    return models.DecimalField(label, max_digits=19, decimal_places=2, default=0, **kw)
+
+
+def catatan(label, panjang=255):
+    """Optional text that may be NULL in the database."""
+    return models.CharField(label, max_length=panjang, null=True, blank=True)
 
 
 def jumlah(label, **kw):
@@ -39,7 +49,8 @@ def jumlah(label, **kw):
 
 
 def waktu(label):
-    return models.DateTimeField(label, null=True, blank=True)
+    """A NOT NULL time; starts as now and the purchase actions overwrite it."""
+    return models.DateTimeField(label, default=timezone.now)
 
 
 def fk(model, label, related_name, on_delete=PROTECT, db_column=None):
@@ -51,11 +62,18 @@ def fk_rak(gudang, nama_rak, related_name, on_delete=PROTECT):
     """Link to RAK_AREA through its two-part key.
 
     A normal ForeignKey can't point at a composite key. This joins and enforces
-    on_delete in Django; migration 0005 adds the real constraint in PostgreSQL.
+    on_delete in Django; migration 0008 adds the real constraint in PostgreSQL.
     """
     return models.ForeignObject(
         RakArea, on_delete=on_delete, from_fields=[gudang, nama_rak], to_fields=["gudang", "nama_rak"],
         related_name=related_name, editable=False, verbose_name="Rak")
+
+
+def fk_peristiwa(nodaftar, jenis, related_name, on_delete=CASCADE):
+    """Link to PERISTIWA_STOK through its two-part key (same idea as fk_rak)."""
+    return models.ForeignObject(
+        PeristiwaStok, on_delete=on_delete, from_fields=[nodaftar, jenis], to_fields=["nodaftar", "jenis"],
+        related_name=related_name, editable=False, verbose_name="Peristiwa Stok")
 
 
 def _cek_rak(gudang_id, nama_rak, kolom):
@@ -66,8 +84,8 @@ def _cek_rak(gudang_id, nama_rak, kolom):
 # ---------- Gudang ----------
 
 class Gudang(models.Model):
-    nama_gudang = teks("Nama Gudang", primary_key=True)
-    alamat = models.TextField("Alamat")
+    nama_gudang = teks("Nama Gudang", 50, primary_key=True)
+    alamat = catatan("Alamat")
 
     class Meta:
         db_table = "gudang"
@@ -82,9 +100,9 @@ class RakArea(models.Model):
     pk = models.CompositePrimaryKey("gudang", "nama_rak")
     gudang = fk(Gudang, "Gudang", "rak_area", db_column="gudang")
     nama_rak = teks("Nama Rak", 50)
-    area_gudang = opsional("Area Gudang", 50)
-    jenis_rak = opsional("Jenis Rak", 50)
-    catatan = models.TextField("Catatan", blank=True, default="")
+    area_gudang = opsional("Area Gudang", 100)
+    jenis_rak = opsional("Jenis Rak", 100)
+    catatan = opsional("Catatan", 255)
 
     class Meta:
         db_table = "rak_area"
@@ -98,8 +116,8 @@ class RakArea(models.Model):
 # ---------- Produk ----------
 
 class KategoriSekunder(models.Model):
-    secondary_category = teks("Kategori Sekunder", primary_key=True)
-    primary_category = teks("Kategori Primer")
+    secondary_category = teks("Kategori Sekunder", 50, primary_key=True)
+    primary_category = teks("Kategori Primer", 50)
 
     class Meta:
         db_table = "kategori_sekunder"
@@ -111,7 +129,7 @@ class KategoriSekunder(models.Model):
 
 
 class KategoriTersier(models.Model):
-    tertiary_category = teks("Kategori Tersier", primary_key=True)
+    tertiary_category = teks("Kategori Tersier", 50, primary_key=True)
     secondary_category = fk(KategoriSekunder, "Kategori Sekunder", "tersier", db_column="secondary_category")
 
     class Meta:
@@ -126,38 +144,39 @@ class KategoriTersier(models.Model):
 class InventoryList(models.Model):
     SALES_STATUS = [(s, s) for s in ("Active", "Laris", "Lambat", "Tidak Dijual")]  # GUESS, except Active
     SKU_TYPE = [(s, s) for s in ("Single SKU", "Variasi")]  # GUESS, except Single SKU
+    # Not columns: the ERD has no calculated columns. name -> label shown in the panel.
+    TURUNAN = {"available_for_warehouse": "Available"}
 
-    sku_name = teks("SKU", primary_key=True)
-    warehouse = fk(Gudang, "Gudang", "inventory", db_column="warehouse")
+    sku_name = teks("SKU", 100, primary_key=True)
+    # The ERD links INVENTORY_LIST to RAK_AREA only (Warehouse + Shelf), not to GUDANG on its own.
+    warehouse = teks("Gudang", 50)
     shelf = teks("Rak", 50)
     rak = fk_rak("warehouse", "shelf", "inventory")
     tertiary_category = fk(KategoriTersier, "Kategori Tersier", "inventory", db_column="tertiary_category")
-    image_url = models.URLField("URL Gambar", max_length=500, blank=True, default="")
-    title = teks("Judul", 200)
+    image_url = models.URLField("URL Gambar", max_length=255, blank=True, default="")
+    title = teks("Judul", 255)
     weight_g = ukuran("Berat (g)")
     length_cm = ukuran("Panjang (cm)")
     width_cm = ukuran("Lebar (cm)")
     height_cm = ukuran("Tinggi (cm)")
     on_hand = jumlah("On Hand", default=0)
     order_allocated = jumlah("Order Allocated", default=0)
-    available_for_warehouse = models.GeneratedField(  # calculated by the database
-        expression=F("on_hand") - F("order_allocated") - F("promo_reserved"),
-        output_field=models.IntegerField(), db_persist=True, verbose_name="Available")
     promo_reserved = jumlah("Promo Reserved", default=0)
     on_the_way = jumlah("On The Way", default=0)
     stock_alert = jumlah("Stock Alert", default=0)
-    forecasted_daily_sales = models.DecimalField(
-        "Perkiraan Penjualan Harian", max_digits=10, decimal_places=2, default=0)
+    forecasted_daily_sales = uang("Perkiraan Penjualan Harian", default=0)
     # Calculated in save(): available stock / forecast. Empty without a forecast.
     est_available_days = models.IntegerField("Perkiraan Hari Tersedia", null=True, blank=True, editable=False)
-    sales_status = teks("Status Penjualan", 20, choices=SALES_STATUS, default="Active")
-    sku_type = teks("Tipe SKU", 20, choices=SKU_TYPE, default="Single SKU")
-    note = models.TextField("Catatan", blank=True, default="")
+    sales_status = teks("Status Penjualan", 30, choices=SALES_STATUS, default="Active")
+    sku_type = teks("Tipe SKU", 30, choices=SKU_TYPE, default="Single SKU")
+    note = catatan("Catatan")
 
     @property
-    def tersedia(self):
-        """Same as available_for_warehouse, but also right before the row is saved."""
+    def available_for_warehouse(self):
+        """On Hand - Order Allocated - Promo Reserved. Not stored: the ERD has no such column."""
         return self.on_hand - self.order_allocated - self.promo_reserved
+
+    tersedia = available_for_warehouse
 
     class Meta:
         db_table = "inventory_list"
@@ -165,7 +184,7 @@ class InventoryList(models.Model):
         verbose_name = verbose_name_plural = "Inventory List"
 
     def clean(self):
-        _cek_rak(self.warehouse_id, self.shelf, "shelf")
+        _cek_rak(self.warehouse, self.shelf, "shelf")
         if None not in (self.on_hand, self.promo_reserved) and self.tersedia < 0:
             raise ValidationError(
                 f"Order Allocated ({self.order_allocated}) + Promo Reserved tidak boleh melebihi On Hand.")
@@ -183,30 +202,11 @@ class InventoryList(models.Model):
         return f"{self.sku_name} - {self.title}"
 
 
-class RakSku(models.Model):
-    pk = models.CompositePrimaryKey("gudang", "nama_rak", "sku_gudang")
-    gudang = fk(Gudang, "Gudang", "rak_sku", CASCADE, db_column="gudang")
-    nama_rak = teks("Nama Rak", 50)
-    rak = fk_rak("gudang", "nama_rak", "rak_sku", CASCADE)
-    sku_gudang = fk(InventoryList, "SKU Gudang", "rak_sku", CASCADE, db_column="sku_gudang")
-
-    class Meta:
-        db_table = "rak_sku"
-        ordering = ["gudang", "nama_rak", "sku_gudang"]
-        verbose_name = verbose_name_plural = "Rak SKU"
-
-    def clean(self):
-        _cek_rak(self.gudang_id, self.nama_rak, "nama_rak")
-
-    def __str__(self):
-        return f"{self.sku_gudang_id} di {self.nama_rak} @ {self.gudang_id}"
-
-
 # ---------- Pembelian (inbound) ----------
 
 class Pemasok(models.Model):
-    pemasok = teks("Pemasok", primary_key=True)
-    kontak = opsional("Kontak")
+    pemasok = teks("Pemasok", 100, primary_key=True)
+    kontak = opsional("Kontak", 100)
     nomor_telepon = opsional("Nomor Telepon", 30)
 
     class Meta:
@@ -218,49 +218,30 @@ class Pemasok(models.Model):
         return self.pemasok
 
 
-class InboundProduct(models.Model):
-    # The ERD has no link to INVENTORY_LIST: receiving matches the two by equal SKU code.
-    nomor_sku = teks("Nomor SKU", primary_key=True)
-    nama = teks("Nama", 200)
-    tautan_gambar = models.URLField("Tautan Gambar", max_length=500, blank=True, default="")
-    berat_g = ukuran("Berat (g)")
-    panjang_cm = ukuran("Panjang (cm)")
-    lebar_cm = ukuran("Lebar (cm)")
-    tinggi_cm = ukuran("Tinggi (cm)")
-
-    class Meta:
-        db_table = "inbound_product"
-        ordering = ["nomor_sku"]
-        verbose_name = verbose_name_plural = "Produk Pembelian"
-
-    def __str__(self):
-        return f"{self.nomor_sku} - {self.nama}"
-
-
 class InboundPembelian(models.Model):
     STATUS = [(s, s) for s in ("Dipesan", "Dikirim", "Diterima Sebagian", "Selesai", "Dibatalkan")]  # GUESS
 
-    nomor_pembelian = teks("Nomor Pembelian", 50, primary_key=True)
+    nomor_pembelian = teks("Nomor Pembelian", 30, primary_key=True)
     gudang_tujuan = fk(Gudang, "Gudang Tujuan", "pembelian", db_column="gudang_tujuan")
     pemasok = fk(Pemasok, "Pemasok", "pembelian", db_column="pemasok")
-    nomor_pesanan_1688 = opsional("Nomor Pesanan 1688", 50)
+    nomor_pesanan_1688 = catatan("Nomor Pesanan 1688", 40)
     jumlah_barang = jumlah("Jumlah Barang", default=0)
-    ongkos_kirim = uang("Ongkos Kirim", default=0)
-    biaya_lainnya = uang("Biaya Lainnya", default=0)
+    ongkos_kirim = rupiah("Ongkos Kirim")
+    biaya_lainnya = rupiah("Biaya Lainnya")
     metode_pembayaran = opsional("Metode Pembayaran", 50)
-    harga_total = uang("Harga Total", default=0)  # typed in: the ERD has no unit purchase price
-    pembuat = opsional("Pembuat")
-    petugas_pembelian = opsional("Petugas Pembelian")
+    harga_total = rupiah("Harga Total")  # typed in: the ERD has no unit purchase price
+    pembuat = opsional("Pembuat", 100)
+    petugas_pembelian = opsional("Petugas Pembelian", 100)
     metode_pengiriman = opsional("Metode Pengiriman", 50)
     nomor_resi = opsional("Nomor Resi", 50)
     perkiraan_waktu_tiba = waktu("Perkiraan Waktu Tiba")
     waktu_konfirmasi = waktu("Waktu Konfirmasi")
     waktu_dikirim = waktu("Waktu Dikirim")
     waktu_diterima = waktu("Waktu Diterima")
-    waktu_dibuat = models.DateTimeField("Waktu Dibuat", default=timezone.now)
+    waktu_dibuat = waktu("Waktu Dibuat")
     waktu_pemesanan_marketplace = waktu("Waktu Pemesanan Marketplace")
-    catatan = models.TextField("Catatan", blank=True, default="")
-    status = teks("Status", 20, choices=STATUS, default="Dipesan")
+    catatan = catatan("Catatan")
+    status_pembelian = teks("Status", 30, choices=STATUS, default="Dipesan")
 
     class Meta:
         db_table = "inbound_pembelian"
@@ -274,9 +255,9 @@ class InboundPembelian(models.Model):
 class InboundDetailPembelian(models.Model):
     pk = models.CompositePrimaryKey("nomor_pembelian", "nomor_sku")
     nomor_pembelian = fk(InboundPembelian, "Nomor Pembelian", "detail", CASCADE, db_column="nomor_pembelian")
-    nomor_sku = fk(InboundProduct, "Nomor SKU", "detail", db_column="nomor_sku")
+    nomor_sku = fk(InventoryList, "Nomor SKU", "detail_pembelian", db_column="nomor_sku")
     jumlah_pembelian = jumlah("Jumlah Pembelian")
-    biaya_dibagi_tunggal = uang("Biaya Dibagi (per unit)", default=0)
+    biaya_dibagi_tunggal = rupiah("Biaya Dibagi (per unit)")
     # GUESS: "penerimaan" counts every unit that arrived, "diterima" the units accepted into stock.
     # The team's data (insertgroup4.sql) holds Rupiah in "penerimaan" and more units accepted than
     # bought, so the database can't check these two. services.terima still does.
@@ -301,12 +282,13 @@ class InboundDetailPembelian(models.Model):
 class TokoMarketplace(models.Model):
     MARKETPLACE = [(s, s) for s in ("Shopee", "Tokopedia", "TikTok", "Lazada")]  # GUESS
 
-    nama_toko = teks("Nama Toko", primary_key=True)
-    marketplace = teks("Marketplace", 30, choices=MARKETPLACE)
+    idtoko = teks("ID Toko", 10, primary_key=True)
+    nama_toko = teks("Nama Toko", 100)
+    marketplace = teks("Marketplace", 50, choices=MARKETPLACE)
 
     class Meta:
         db_table = "toko_marketplace"
-        ordering = ["nama_toko"]
+        ordering = ["idtoko"]
         verbose_name = verbose_name_plural = "Toko Marketplace"
 
     def __str__(self):
@@ -314,9 +296,9 @@ class TokoMarketplace(models.Model):
 
 
 class ProdukMarketplace(models.Model):
-    productid = teks("Product ID", 50, primary_key=True)
-    namaproduk = teks("Nama Produk", 200)
-    kategori = opsional("Kategori")
+    productid = teks("Product ID", 40, primary_key=True)
+    namaproduk = teks("Nama Produk", 255)
+    kategori = opsional("Kategori", 100)
 
     class Meta:
         db_table = "produk_marketplace"
@@ -331,13 +313,13 @@ class OutboundPesanan(models.Model):
     STATUS = [(s, s) for s in ("Baru", "Diproses", "Menunggu Pickup", "Sudah Dikirim", "Selesai",  # GUESS
                                 "Dibatalkan")]
 
-    nomorpesanan = teks("Nomor Pesanan", 50, primary_key=True)
-    namatoko = fk(TokoMarketplace, "Toko", "pesanan", db_column="namatoko")
-    statuspesanan = teks("Status Pesanan", 20, choices=STATUS, default="Baru")
+    nomorpesanan = teks("Nomor Pesanan", 40, primary_key=True)
+    toko = fk(TokoMarketplace, "Toko", "pesanan", db_column="idtoko")
+    statuspesanan = teks("Status Pesanan", 50, choices=STATUS, default="Baru")
     waktupesanan = models.DateTimeField("Waktu Pesanan", default=timezone.now)
-    namapembeli = teks("Nama Pembeli")
+    namapembeli = teks("Nama Pembeli", 100)
     voucher = uang("Voucher", default=0)
-    totalpesanan = uang("Total Pesanan", default=0)  # typed in: the amount the marketplace reports
+    totalpesanan = rupiah("Total Pesanan")  # typed in: the amount the marketplace reports
     metode_pembayaran = opsional("Metode Pembayaran", 50)
 
     class Meta:
@@ -351,15 +333,17 @@ class OutboundPesanan(models.Model):
 
 class OutboundDetailPesanan(models.Model):
     pk = models.CompositePrimaryKey("nomorpesanan", "skugudang")
+    TURUNAN = {"subtotal_produk": "Subtotal Produk"}  # not a column: Jumlah x Harga Satuan
+
     nomorpesanan = fk(OutboundPesanan, "Nomor Pesanan", "detail", CASCADE, db_column="nomorpesanan")
     skugudang = fk(InventoryList, "SKU Gudang", "detail_pesanan", db_column="skugudang")
     jumlah = jumlah("Jumlah")
     hargasatuan = uang("Harga Satuan")
-    subtotal_produk = models.GeneratedField(  # calculated by the database
-        expression=F("jumlah") * F("hargasatuan"),
-        output_field=models.DecimalField(max_digits=14, decimal_places=2), db_persist=True,
-        verbose_name="Subtotal Produk")
     productid = fk(ProdukMarketplace, "Produk Marketplace", "detail_pesanan", db_column="productid")
+
+    @property
+    def subtotal_produk(self):
+        return self.jumlah * self.hargasatuan
 
     class Meta:
         db_table = "outbound_detail_pesanan"
@@ -376,34 +360,13 @@ class OutboundDetailPesanan(models.Model):
 
 # ---------- Riwayat stok ----------
 
-class RiwayatStokSku(models.Model):
-    nomor_sku = teks("Nomor SKU", primary_key=True)
-    nomorrak = teks("Nomor Rak", 50)
-    gudang = fk(Gudang, "Gudang", "riwayat_sku", db_column="gudang")
-    rak = fk_rak("gudang", "nomorrak", "riwayat_sku")
-    judul_sku = teks("Judul SKU", 200)
-
-    class Meta:
-        db_table = "riwayat_stok_sku"
-        ordering = ["nomor_sku"]
-        verbose_name = verbose_name_plural = "Riwayat Stok SKU"
-
-    def clean(self):
-        _cek_rak(self.gudang_id, self.nomorrak, "nomorrak")
-
-    def __str__(self):
-        return f"{self.nomor_sku} - {self.judul_sku}"
-
-
 class RiwayatStokMarketplace(models.Model):
-    nodaftar = teks("No. Daftar", 50, primary_key=True)
+    nodaftar = teks("No. Daftar", 40, primary_key=True)
     # Empty for an entry that isn't a sale, e.g. a Pembelian.
-    nama_toko_marketplace = models.ForeignKey(
-        TokoMarketplace, PROTECT, db_column="nama_toko_marketplace", related_name="riwayat", verbose_name="Toko",
+    nopaket = catatan("No. Paket", 40)
+    toko = models.ForeignKey(
+        TokoMarketplace, PROTECT, db_column="idtoko", related_name="riwayat", verbose_name="Toko",
         null=True, blank=True)
-    nopaket = opsional("No. Paket", 50)
-    akun = opsional("Akun", 150)
-    jenis = teks("Jenis", 30, default="Penjualan")
 
     class Meta:
         db_table = "riwayat_stok_marketplace"
@@ -411,31 +374,58 @@ class RiwayatStokMarketplace(models.Model):
         verbose_name = verbose_name_plural = "Riwayat Stok Marketplace"
 
     def __str__(self):
-        return f"{self.nodaftar} {self.jenis}"
+        return self.nodaftar
+
+
+class PeristiwaStok(models.Model):
+    JENIS = [(s, s) for s in ("Penjualan", "Pembelian")]  # GUESS: the two kinds in the team's data
+
+    pk = models.CompositePrimaryKey("nodaftar", "jenis")
+    nodaftar = fk(RiwayatStokMarketplace, "No. Daftar", "peristiwa", CASCADE, db_column="nodaftar")
+    jenis = teks("Jenis", 30, choices=JENIS, default="Penjualan")
+    akun = teks("Akun", 100)
+
+    class Meta:
+        db_table = "peristiwa_stok"
+        ordering = ["-nodaftar", "jenis"]
+        verbose_name = verbose_name_plural = "Peristiwa Stok"
+
+    def __str__(self):
+        return f"{self.nodaftar_id} {self.jenis}"
 
 
 class RiwayatStokDetail(models.Model):
-    pk = models.CompositePrimaryKey("nodaftar", "nomor_sku")
-    nodaftar = fk(RiwayatStokMarketplace, "No. Daftar", "detail", CASCADE, db_column="nodaftar")
-    nomor_sku = fk(RiwayatStokSku, "Nomor SKU", "detail", db_column="nomor_sku")
+    pk = models.CompositePrimaryKey("nodaftar", "jenis", "nomor_sku")
+    TURUNAN = {"stokbaru": "Stok Baru"}  # not a column: Stok Awal + Perubahan
+
+    nodaftar = teks("No. Daftar", 40)
+    jenis = teks("Jenis", 30)
+    peristiwa = fk_peristiwa("nodaftar", "jenis", "detail")
+    nomor_sku = fk(InventoryList, "Nomor SKU", "riwayat", db_column="nomor_sku")
     stok_awal = models.IntegerField("Stok Awal")
     perubahan = models.IntegerField("Perubahan")
-    stokbaru = models.GeneratedField(  # calculated by the database
-        expression=F("stok_awal") + F("perubahan"), output_field=models.IntegerField(), db_persist=True,
-        verbose_name="Stok Baru")
     waktu = models.DateTimeField("Waktu", default=timezone.now)
+
+    @property
+    def stokbaru(self):
+        return self.stok_awal + self.perubahan
 
     class Meta:
         db_table = "riwayat_stok_detail"
-        ordering = ["-waktu", "nodaftar", "nomor_sku"]
+        ordering = ["-waktu", "nodaftar", "jenis", "nomor_sku"]
         verbose_name = verbose_name_plural = "Riwayat Stok Detail"
 
+    def clean(self):
+        if self.nodaftar and self.jenis and not PeristiwaStok.objects.filter(
+                nodaftar=self.nodaftar, jenis=self.jenis).exists():
+            raise ValidationError(f"Peristiwa Stok {self.nodaftar} / {self.jenis} tidak ada.")
+
     def __str__(self):
-        return f"{self.nodaftar_id} / {self.nomor_sku_id}"
+        return f"{self.nodaftar} {self.jenis} / {self.nomor_sku_id}"
 
 
 # ---------- Views (read only) ----------
-# Calculated by the database from the tables above; migration 0006 holds the SQL.
+# Calculated by the database from the tables above; migration 0008 holds the SQL.
 # They are not ERD tables, so they are not in registry.TABLES.
 
 class SaranPembelian(models.Model):
@@ -460,14 +450,14 @@ class SaranPembelian(models.Model):
 
 class KartuStok(models.Model):
     """One stock history line, compared with the line before it of the same SKU."""
-    pk = models.CompositePrimaryKey("nodaftar", "nomor_sku")
-    nodaftar = models.CharField(max_length=50)
+    pk = models.CompositePrimaryKey("nodaftar", "jenis", "nomor_sku")
+    nodaftar = models.CharField(max_length=40)
     nomor_sku = models.CharField(max_length=100)
     waktu = models.DateTimeField()
     jenis = models.CharField(max_length=30)
     toko = models.CharField(max_length=100, null=True)  # empty for a purchase
-    nopaket = models.CharField(max_length=50)
-    akun = models.CharField(max_length=150)
+    nopaket = models.CharField(max_length=40, null=True)
+    akun = models.CharField(max_length=100)
     stok_awal = models.IntegerField()
     perubahan = models.IntegerField()
     stokbaru = models.IntegerField()

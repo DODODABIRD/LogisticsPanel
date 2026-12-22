@@ -183,16 +183,12 @@ def denah(gudang, rute=False, pesanan=None):
     utama = defaultdict(list)
     for i in inv:
         utama[i.shelf].append(i)
-    juga = defaultdict(list)   # Rak SKU: the SKU can also be found here; its count stays on the main shelf
-    for r in m.RakSku.objects.filter(gudang=gudang).select_related("sku_gudang").order_by("sku_gudang"):
-        if r.sku_gudang.shelf != r.nama_rak:
-            juga[r.nama_rak].append(r.sku_gudang)
 
     sel = {}
     for r in rak:
         isi = utama.get(r.nama_rak, [])
         s = Sel(r.nama_rak, r.nama_rak, stok=sum(i.on_hand for i in isi),
-                laku=sum(laku.get(i.pk, 0) for i in isi), n_sku=len(isi) + len(juga.get(r.nama_rak, [])))
+                laku=sum(laku.get(i.pk, 0) for i in isi), n_sku=len(isi))
         if isi:
             s.status = min((_status(i) for i in isi), key=STATUS.index)
         sel[r.nama_rak] = s
@@ -200,9 +196,7 @@ def denah(gudang, rute=False, pesanan=None):
             "nama": r.nama_rak, "area": r.area_gudang, "jenis": r.jenis_rak, "catatan": r.catatan,
             "sku": [{"sku": i.pk, "judul": i.title, "gambar": i.image_url, "on_hand": i.on_hand,
                      "available": i.available_for_warehouse, "alert": i.stock_alert,
-                     "laku": laku.get(i.pk, 0), "status": _status(i), "utama": True} for i in isi]
-                   + [{"sku": i.pk, "judul": i.title, "gambar": i.image_url, "utama": False}
-                      for i in juga.get(r.nama_rak, [])],
+                     "laku": laku.get(i.pk, 0), "status": _status(i), "utama": True} for i in isi],
         }
     maks_stok = max((s.stok for s in sel.values()), default=0)
     maks_laku = max((s.laku for s in sel.values()), default=0)
@@ -277,7 +271,9 @@ def riwayat(gudang):
     """
     inv = {i.pk: i for i in m.InventoryList.objects.filter(warehouse=gudang)}
     baris = list(m.RiwayatStokDetail.objects.filter(nomor_sku__in=inv)
-                 .select_related("nodaftar").order_by("waktu", "nodaftar", "nomor_sku"))
+                 .order_by("waktu", "nodaftar", "jenis", "nomor_sku"))
+    peristiwa = {(p.nodaftar_id, p.jenis): p for p in m.PeristiwaStok.objects.filter(
+        nodaftar__in={b.nodaftar for b in baris}).select_related("nodaftar__toko")}
     awal = {}
     for b in baris:
         awal.setdefault(b.nomor_sku_id, b.stok_awal)
@@ -286,12 +282,12 @@ def riwayat(gudang):
             "frame": [{"waktu": "Awal", "jenis": "", "keterangan": "Stok sebelum riwayat pertama", "ubah": []}]}
     stok = {k: v["awal"] for k, v in data["sku"].items()}
 
-    per_daftar = {}   # first time a No. Daftar appears -> its lines, in time order
+    per_daftar = {}   # first time a No. Daftar + Jenis appears -> its lines, in time order
     for b in baris:
-        per_daftar.setdefault(b.nodaftar_id, []).append(b)
-    for nodaftar, lines in per_daftar.items():
-        h = lines[0].nodaftar
-        bagian = [h.jenis, h.nama_toko_marketplace_id, f"No. {nodaftar}"]
+        per_daftar.setdefault((b.nodaftar, b.jenis), []).append(b)
+    for (nodaftar, jenis), lines in per_daftar.items():
+        h = peristiwa[(nodaftar, jenis)]
+        bagian = [jenis, h.nodaftar.toko_id and str(h.nodaftar.toko), f"No. {nodaftar}"]
         ubah = []
         for b in lines:
             # selisih: units that changed since the previous line without a line of their own (as in Kartu Stok)
@@ -299,7 +295,7 @@ def riwayat(gudang):
                          "selisih": b.stok_awal - stok[b.nomor_sku_id]})
             stok[b.nomor_sku_id] = b.stokbaru
         data["frame"].append({"waktu": date_format(timezone.localtime(lines[0].waktu), "j M Y H:i"),
-                              "jenis": h.jenis, "keterangan": " · ".join(x for x in bagian if x), "ubah": ubah})
+                              "jenis": jenis, "keterangan": " · ".join(x for x in bagian if x), "ubah": ubah})
 
     sisa = [{"sku": k, "n": i.on_hand - stok[k], "baru": i.on_hand, "selisih": 0} for k, i in inv.items() if i.on_hand != stok[k]]
     data["frame"].append({"waktu": "Sekarang", "jenis": "Sekarang",

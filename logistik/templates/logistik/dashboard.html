@@ -59,7 +59,7 @@
       <label for="f-toko">Toko</label>
       <select id="f-toko" name="toko">
         <option value="">Semua</option>
-        {% for t in daftar_toko %}<option value="{{ t }}"{% if t == toko %} selected{% endif %}>{{ t }}</option>{% endfor %}
+        {% for t, nama in daftar_toko %}<option value="{{ t }}"{% if t == toko %} selected{% endif %}>{{ nama }}</option>{% endfor %}
       </select>
       <button class="btn" type="submit">Terapkan</button>
     </form>

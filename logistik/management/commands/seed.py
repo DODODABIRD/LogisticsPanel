@@ -1,6 +1,6 @@
-"""Fill the 17 tables with the team's data, exactly as written in logistik/data/insertgroup4.sql.
+"""Fill the 15 tables with the team's data, exactly as written in logistik/data/insertgroup4.sql.
 
-    python manage.py seed                   # WIPES all 17 tables first
+    python manage.py seed                   # WIPES all 15 tables first
     python manage.py seed --berkas <path>   # the same, from another file
 
 The file in the repo has personal details masked. The real one, insertgroup4.asli.sql, is gitignored.
@@ -18,9 +18,10 @@ from django.utils import timezone
 from logistik.registry import TABLES
 
 BERKAS = Path(__file__).resolve().parents[2] / "data" / "insertgroup4.sql"
-NAMA_TABEL = {"inbounddetail": "inbounddetailpembelian"}
-NAMA_KOLOM = {"platform": "marketplace", "estimatedavailableforsaledays": "estavailabledays",
-              "availableforwholewarehouse": "availableforwarehouse"}
+# Table and column names in the INSERTs are the ERD names; a model's names are the same without
+# underscores (SKUName -> sku_name). Add an entry here for a name that ever differs.
+NAMA_TABEL = {}
+NAMA_KOLOM = {}
 # A text (with '' for a quote), NULL, a number, or punctuation.
 TOKEN = re.compile(r"\s*(?:'((?:[^']|'')*)'|(NULL)|(-?\d+(?:\.\d+)?)|([(),;]))", re.I)
 
@@ -59,7 +60,7 @@ def nilai(field, teks):
 
 
 class Command(BaseCommand):
-    help = "Isi database dengan data kelompok dari insertgroup4.sql (menghapus data lama di 17 tabel)."
+    help = "Isi database dengan data kelompok dari insertgroup4.sql (menghapus data lama di 15 tabel)."
 
     def add_arguments(self, parser):
         parser.add_argument("--berkas", type=Path, default=BERKAS, help="Berkas SQL dengan perintah INSERT.")
@@ -80,13 +81,7 @@ class Command(BaseCommand):
             fields = [by_nama[NAMA_KOLOM.get(k, k)] for k in kolom]
             for row in rows:
                 isi = {f: nilai(f, v) for f, v in zip(fields, row)}
-                hitungan = {f.attname: f.output_field.to_python(v) for f, v in isi.items() if f.generated}
-                obj = model(**{f.attname: v for f, v in isi.items() if not f.generated})
                 # Not obj.save(): that recalculates Est_Available_Days, and the file's value must stay.
-                model.objects.bulk_create([obj])
-                # Calculated columns can't be written, so make sure the file has the same numbers.
-                db = model.objects.values(*hitungan).get(pk=obj.pk) if hitungan else {}
-                if db != hitungan:
-                    raise CommandError(f"{obj}: di file {hitungan}, menurut database {db}")
+                model.objects.bulk_create([model(**{f.attname: v for f, v in isi.items()})])
             self.stdout.write(f"{model._meta.db_table:26} {len(rows):4} baris")
         self.stdout.write(self.style.SUCCESS("Seed selesai."))

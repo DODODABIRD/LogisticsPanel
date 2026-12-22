@@ -20,7 +20,6 @@ from django.urls import resolve, reverse
 from django.utils import timezone
 
 from . import denah
-from . import denah
 from . import models as m
 from . import services
 from .middleware import GRUP_HANYA_BACA, HALAMAN_UBAH
@@ -34,7 +33,7 @@ STAFF = {"username": "staf-uji", "password": "uji-Sandi-123"}
 def buka_kunci():
     """Processed orders and purchases lock their rows; put them all back to the first status."""
     m.OutboundPesanan.objects.update(statuspesanan="Baru")
-    m.InboundPembelian.objects.update(status="Dipesan")
+    m.InboundPembelian.objects.update(status_pembelian="Dipesan")
 
 
 def panel_urls():
@@ -42,8 +41,6 @@ def panel_urls():
     yield reverse("dashboard")
     yield reverse("saran-pembelian")
     yield reverse("kartu-stok")
-    yield reverse("denah-gudang")
-    yield reverse("denah-gudang") + "?rute=1&metrik=laku"
     yield reverse("denah-gudang")
     yield reverse("denah-gudang") + "?rute=1&metrik=laku"
     yield reverse("kartu-stok-sku", args=[_pk_url(m.InventoryList.objects.first())])
@@ -75,7 +72,7 @@ class ErdTest(TestCase):
         cls.model = {model._meta.db_table: model._meta for model, _ in TABLES.values()}
 
     def test_tables(self):
-        self.assertEqual(len(self.tabel), 17)
+        self.assertEqual(len(self.tabel), 15)
         self.assertEqual(set(self.tabel), set(self.model))
 
     def test_columns_types_and_keys(self):
@@ -102,14 +99,22 @@ class ErdTest(TestCase):
     def test_relationships(self):
         ada = {(f.related_model._meta.db_table, nama)
                for nama, meta in self.model.items() for f in meta.fields if f.is_relation}
-        # RAK_SKU.Gudang is marked FK in the ERD, but it has no line to GUDANG of its own.
-        self.assertEqual(ada - {("gudang", "rak_sku")}, self.relasi)
+        self.assertEqual(ada, self.relasi)
+
+    def test_no_calculated_columns(self):
+        """The ERD has no calculated columns: they are Python properties, not database columns."""
+        for model in (m.InventoryList, m.OutboundDetailPesanan, m.RiwayatStokDetail):
+            for nama in model.TURUNAN:
+                with self.assertRaises(Exception):
+                    model._meta.get_field(nama)
 
     @skipUnless(connection.vendor == "postgresql", "SQLite has no composite foreign keys here")
     def test_postgres_constraints(self):
         with connection.cursor() as c:
             c.execute("SELECT conrelid::regclass::text FROM pg_constraint WHERE conname LIKE '%_rak_fk'")
-            self.assertEqual({r[0] for r in c.fetchall()}, {"inventory_list", "rak_sku", "riwayat_stok_sku"})
+            self.assertEqual({r[0] for r in c.fetchall()}, {"inventory_list"})
+            c.execute("SELECT conrelid::regclass::text FROM pg_constraint WHERE conname LIKE '%_peristiwa_fk'")
+            self.assertEqual({r[0] for r in c.fetchall()}, {"riwayat_stok_detail"})
             c.execute("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND NOT rowsecurity"
                       " AND tablename <> 'django_migrations'")
             self.assertEqual(c.fetchone()[0], 0)
@@ -120,9 +125,9 @@ class ErdTest(TestCase):
                       " WHERE table_name IN ('v_saran_pembelian', 'v_kartu_stok')"
                       " AND grantee IN ('anon', 'authenticated')")  # these roles only exist on Supabase
             self.assertEqual(c.fetchone()[0], 0)
-        g = m.Gudang.objects.create(nama_gudang="G", alamat="x")
         with self.assertRaises(IntegrityError), transaction.atomic():
-            m.RiwayatStokSku.objects.create(nomor_sku="X", gudang=g, nomorrak="TIDAK-ADA", judul_sku="x")
+            m.RiwayatStokDetail.objects.create(nodaftar="TIDAK-ADA", jenis="Penjualan",
+                                               nomor_sku=m.InventoryList.objects.first(), stok_awal=1, perubahan=1)
             connection.check_constraints()
 
 
@@ -186,16 +191,19 @@ class CrudPagesTest(TestCase):
         self.assertFalse(m.RakArea.objects.filter(gudang=g, nama_rak="Z/1").exists())
         self.assertEqual(self.client.get(reverse("detail", args=["rak-area", "tanpa-pemisah"])).status_code, 404)
 
-    def test_add_link_prefills_both_parts_of_a_shelf(self):
-        rak = m.RakArea.objects.first()
-        r = self.client.get(reverse("detail", args=["rak-area", _pk_url(rak)]))
-        self.assertContains(r, f"nama_rak={rak.nama_rak}")
-        r = self.client.get(reverse("create", args=["rak-sku"]), {"gudang": rak.gudang_id, "nama_rak": rak.nama_rak})
-        self.assertContains(r, f'value="{rak.nama_rak}"')
+    def test_add_link_prefills_both_parts_of_a_key(self):
+        peristiwa = m.PeristiwaStok.objects.first()
+        r = self.client.get(reverse("detail", args=["peristiwa-stok", _pk_url(peristiwa)]))
+        self.assertContains(r, f"nodaftar={peristiwa.nodaftar_id}")
+        self.assertContains(r, f"jenis={peristiwa.jenis}")
+        r = self.client.get(reverse("create", args=["riwayat-detail"]),
+                            {"nodaftar": peristiwa.nodaftar_id, "jenis": peristiwa.jenis})
+        self.assertContains(r, f'value="{peristiwa.nodaftar_id}"')
+        self.assertContains(r, f'value="{peristiwa.jenis}"')
 
     def test_protected_delete_is_refused(self):
         inv = m.InventoryList.objects.first()
-        for slug, obj in (("gudang", inv.warehouse), ("rak-area", inv.rak)):
+        for slug, obj in (("gudang", m.Gudang.objects.get(pk=inv.warehouse)), ("rak-area", inv.rak)):
             with self.subTest(slug=slug):
                 r = self.client.post(reverse("delete", args=[slug, _pk_url(obj)]), follow=True)
                 self.assertContains(r, "Tidak bisa dihapus")
@@ -203,9 +211,9 @@ class CrudPagesTest(TestCase):
 
     def ubah_inventory(self, inv, **data):
         kolom = ["sku_name", "shelf", "title", "on_hand", "promo_reserved", "stock_alert", "forecasted_daily_sales",
-                 "sales_status", "sku_type"]
+                 "sales_status", "sku_type", "image_url", "weight_g", "length_cm", "width_cm", "height_cm"]
         return self.client.post(reverse("update", args=["inventory", _pk_url(inv)]), {
-            **{k: getattr(inv, k) for k in kolom}, "warehouse": inv.warehouse_id,
+            **{k: getattr(inv, k) for k in kolom}, "warehouse": inv.warehouse,
             "tertiary_category": inv.tertiary_category_id, **data})
 
     def test_inventory_validation(self):
@@ -226,6 +234,9 @@ class CrudPagesTest(TestCase):
         self.assertIsNone(inv.est_available_days)
         d = m.OutboundDetailPesanan.objects.first()
         self.assertEqual(d.subtotal_produk, d.jumlah * d.hargasatuan)
+        self.assertContains(self.client.get(reverse("list", args=["detail-pesanan"])), "Subtotal Produk")
+        self.assertContains(self.client.get(reverse("detail", args=["inventory", inv.pk])), "<dt>Available</dt>")
+        self.assertContains(self.client.get(reverse("list", args=["riwayat-detail"])), "Stok Baru")
 
     def test_rupiah_only_for_money(self):
         inv = m.InventoryList.objects.get(pk="5RHR1TSV")  # 60 g
@@ -236,8 +247,7 @@ class CrudPagesTest(TestCase):
     def test_image_preview(self):
         link = "https://cdn.example.com/kabel.jpg"
         m.InventoryList.objects.update(image_url="")
-        m.InboundProduct.objects.update(tautan_gambar="")
-        for slug, kolom in (("inventory", "image_url"), ("produk-pembelian", "tautan_gambar")):
+        for slug, kolom in (("inventory", "image_url"),):
             model = TABLES[slug][0]
             obj = model.objects.first()
             urls = [reverse("list", args=[slug]), reverse("detail", args=[slug, _pk_url(obj)])]
@@ -250,8 +260,10 @@ class CrudPagesTest(TestCase):
                     self.assertContains(self.client.get(url), f'<img class="thumb" src="{link}"', count=1)
 
     def test_search_finds_parent_key(self):
-        r = self.client.get(reverse("list", args=["rak-sku"]), {"q": "7RHX"})
+        r = self.client.get(reverse("list", args=["detail-pembelian"]), {"q": "POKDN0027965"})
         self.assertContains(r, "1 data")
+        r = self.client.get(reverse("list", args=["pesanan"]), {"q": "TK01"})  # the shop's ID Toko
+        self.assertContains(r, "2 data")
 
     def test_dashboard_shows_essential_tables_first(self):
         r = self.client.get(reverse("dashboard"))
@@ -283,7 +295,6 @@ class AlurTest(TestCase):
             m.InventoryList.objects.create(
                 sku_name=sku, warehouse=cls.gudang, shelf="U-1", title=sku, on_hand=10,
                 tertiary_category=m.KategoriTersier.objects.first())
-            m.InboundProduct.objects.create(nomor_sku=sku, nama=sku)
 
     def setUp(self):
         self.client.force_login(self.user)
@@ -297,7 +308,7 @@ class DashboardTest(AlurTest):
 
     def pesanan(self, id_, status="Baru", hari_lalu=0, sku="UJI-A", toko=None):
         p = m.OutboundPesanan.objects.create(
-            nomorpesanan=id_, namatoko=toko or m.TokoMarketplace.objects.first(), namapembeli="Uji",
+            nomorpesanan=id_, toko=toko or m.TokoMarketplace.objects.first(), namapembeli="Uji",
             statuspesanan=status, waktupesanan=timezone.now() - timedelta(days=hari_lalu))
         m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id=sku, jumlah=1, hargasatuan=1,
                                                productid=m.ProdukMarketplace.objects.first())
@@ -363,7 +374,9 @@ class DashboardTest(AlurTest):
         self.assertEqual(dict(services.pipeline_pesanan(gudang="Uji"))["Baru"], 2)
         self.assertEqual(dict(services.pipeline_pesanan(gudang=self.gudang.pk, toko="tidak ada"))["Baru"], 0)
         r = self.buka(toko=toko[0].pk)
-        self.assertEqual([o.id for _, o in r.context["pesanan_terbaru"]], ["F1"])
+        ids = [o.id for _, o in r.context["pesanan_terbaru"]]  # F1 and the seeded orders of the same shop
+        self.assertEqual(ids[0], "F1")
+        self.assertNotIn("F2", ids)
         # An unknown value is ignored instead of hiding everything.
         self.assertEqual(self.buka(gudang="Tidak ada").context["gudang"], "")
         m.InventoryList.objects.filter(pk="UJI-A").update(stock_alert=25)
@@ -398,7 +411,8 @@ class DashboardTest(AlurTest):
         m.InboundPembelian.objects.all().delete()
         self.assertEqual(self.client.get(reverse("proses-pembelian")).context["status"], "Dipesan")
         m.InboundPembelian.objects.create(nomor_pembelian="PX", gudang_tujuan=self.gudang,
-                                          pemasok=m.Pemasok.objects.get_or_create(pemasok="P1")[0], status="Dikirim")
+                                          pemasok=m.Pemasok.objects.get_or_create(pemasok="P1")[0],
+                                          status_pembelian="Dikirim")
         self.assertEqual(self.client.get(reverse("proses-pembelian")).context["status"], "Dikirim")
 
 
@@ -406,7 +420,7 @@ class ProsesPesananTest(AlurTest):
     ID = "INV/2026/UJI"  # Tokopedia invoice numbers have slashes
 
     def pesanan(self, **barang):
-        p = m.OutboundPesanan.objects.create(nomorpesanan=self.ID, namatoko=m.TokoMarketplace.objects.first(),
+        p = m.OutboundPesanan.objects.create(nomorpesanan=self.ID, toko=m.TokoMarketplace.objects.first(),
                                              namapembeli="Uji")
         for x, jumlah in barang.items():
             m.OutboundDetailPesanan.objects.create(
@@ -433,9 +447,11 @@ class ProsesPesananTest(AlurTest):
         self.lakukan("kirim", no_paket="PKT-UJI")
         self.assertEqual((self.status(), self.stok(), self.stok("B")), ("Sudah Dikirim", (7, 0), (9, 0)))
         riwayat = m.RiwayatStokMarketplace.objects.get(nopaket="PKT-UJI")
-        self.assertEqual((riwayat.nama_toko_marketplace_id, riwayat.akun), (p.namatoko_id, STAFF["username"]))
+        peristiwa = riwayat.peristiwa.get()
+        self.assertEqual((riwayat.toko_id, peristiwa.jenis, peristiwa.akun),
+                         (p.toko_id, "Penjualan", STAFF["username"]))
         self.assertEqual(
-            list(riwayat.detail.order_by("nomor_sku").values_list("nomor_sku", "stok_awal", "perubahan", "stokbaru")),
+            [(d.nomor_sku_id, d.stok_awal, d.perubahan, d.stokbaru) for d in peristiwa.detail.order_by("nomor_sku")],
             [("UJI-A", 10, -3, 7), ("UJI-B", 10, -1, 9)])
         self.lakukan("selesai")
         self.assertEqual(self.status(), "Selesai")
@@ -503,7 +519,7 @@ class ProsesPesananTest(AlurTest):
 
     def ubah_pesanan(self, p, **data):
         self.client.post(reverse("update", args=["pesanan", _pk_url(p)]), {
-            "nomorpesanan": p.pk, "namatoko": p.namatoko_id, "waktupesanan": "2026-12-13T10:00",
+            "nomorpesanan": p.pk, "toko": p.toko_id, "waktupesanan": "2026-12-13T10:00",
             "namapembeli": "Uji", "voucher": 0, "totalpesanan": 0, **data})
         p.refresh_from_db()
 
@@ -555,7 +571,7 @@ class ProsesPesananTest(AlurTest):
 class ProsesBanyakTest(AlurTest):
     def pesanan(self, id_, jumlah, umur):
         p = m.OutboundPesanan.objects.create(
-            nomorpesanan=id_, namatoko=m.TokoMarketplace.objects.first(), namapembeli="Uji",
+            nomorpesanan=id_, toko=m.TokoMarketplace.objects.first(), namapembeli="Uji",
             waktupesanan=timezone.now() - timedelta(hours=umur))
         m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id="UJI-A", jumlah=jumlah, hargasatuan=1,
                                                productid=m.ProdukMarketplace.objects.first())
@@ -603,7 +619,7 @@ class SaranPembelianTest(AlurTest):
 
     def jual(self, jumlah, hari_lalu=1, status="Selesai"):
         p = m.OutboundPesanan.objects.create(
-            nomorpesanan=f"S{m.OutboundPesanan.objects.count()}", namatoko=m.TokoMarketplace.objects.first(),
+            nomorpesanan=f"S{m.OutboundPesanan.objects.count()}", toko=m.TokoMarketplace.objects.first(),
             namapembeli="Uji", statuspesanan=status, waktupesanan=timezone.now() - timedelta(days=hari_lalu))
         m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id="UJI-A", jumlah=jumlah, hargasatuan=1,
                                                productid=m.ProdukMarketplace.objects.first())
@@ -611,7 +627,7 @@ class SaranPembelianTest(AlurTest):
     def beli(self, jumlah, status="Dipesan", pemasok="P1", hari_lalu=1, gudang=None):
         po = m.InboundPembelian.objects.create(
             nomor_pembelian=f"PO{m.InboundPembelian.objects.count()}", gudang_tujuan=gudang or self.gudang,
-            pemasok=m.Pemasok.objects.get_or_create(pemasok=pemasok)[0], status=status,
+            pemasok=m.Pemasok.objects.get_or_create(pemasok=pemasok)[0], status_pembelian=status,
             waktu_dibuat=timezone.now() - timedelta(days=hari_lalu))
         m.InboundDetailPembelian.objects.create(nomor_pembelian=po, nomor_sku_id="UJI-A", jumlah_pembelian=jumlah)
 
@@ -676,12 +692,10 @@ class SaranPembelianTest(AlurTest):
 
 class KartuStokTest(AlurTest):
     def catat(self, nodaftar, awal, perubahan, hari_lalu):
-        s, _ = m.RiwayatStokSku.objects.get_or_create(
-            nomor_sku="UJI-A", defaults={"gudang": self.gudang, "nomorrak": "U-1", "judul_sku": "x"})
-        h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar,
-                                                    nama_toko_marketplace=m.TokoMarketplace.objects.first())
-        m.RiwayatStokDetail.objects.create(nodaftar=h, nomor_sku=s, stok_awal=awal, perubahan=perubahan,
-                                           waktu=timezone.now() - timedelta(days=hari_lalu))
+        h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar, toko=m.TokoMarketplace.objects.first())
+        m.PeristiwaStok.objects.create(nodaftar=h, jenis="Penjualan", akun="uji")
+        m.RiwayatStokDetail.objects.create(nodaftar=nodaftar, jenis="Penjualan", nomor_sku_id="UJI-A", stok_awal=awal,
+                                           perubahan=perubahan, waktu=timezone.now() - timedelta(days=hari_lalu))
 
     def test_gap_between_lines_and_after_the_last(self):
         self.catat("Z", 20, -5, 3)  # time decides the order, not No. Daftar
@@ -732,7 +746,7 @@ class DenahTest(AlurTest):
         toko, produk = m.TokoMarketplace.objects.first(), m.ProdukMarketplace.objects.first()
         for id_, status, barang in (("P-1", "Diproses", {"A": 2, "B": 1}), ("P-2", "Diproses", {"A": 1}),
                                     ("P-3", "Baru", {"B": 5})):
-            p = m.OutboundPesanan.objects.create(nomorpesanan=id_, namatoko=toko, namapembeli="Uji",
+            p = m.OutboundPesanan.objects.create(nomorpesanan=id_, toko=toko, namapembeli="Uji",
                                                  statuspesanan=status)
             for x, n in barang.items():
                 m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id=f"UJI-{x}", jumlah=n,
@@ -760,11 +774,11 @@ class DenahTest(AlurTest):
         self.assertEqual([(s.rak, s.unit) for s in satu.rute], [("U-1", 5)])
 
     def test_history_frames(self):
-        sku = m.RiwayatStokSku.objects.create(nomor_sku="UJI-A", gudang=self.gudang, nomorrak="U-1", judul_sku="x")
         for nodaftar, awal, ubah, hari in (("Z", 20, -5, 3), ("M", 15, -5, 2), ("A", 17, -3, 1)):
-            h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar, jenis="Penjualan",
-                                                        nama_toko_marketplace=m.TokoMarketplace.objects.first())
-            m.RiwayatStokDetail.objects.create(nodaftar=h, nomor_sku=sku, stok_awal=awal, perubahan=ubah,
+            h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar, toko=m.TokoMarketplace.objects.first())
+            m.PeristiwaStok.objects.create(nodaftar=h, jenis="Penjualan", akun="uji")
+            m.RiwayatStokDetail.objects.create(nodaftar=nodaftar, jenis="Penjualan", nomor_sku_id="UJI-A",
+                                               stok_awal=awal, perubahan=ubah,
                                                waktu=timezone.now() - timedelta(days=hari))
         r = denah.riwayat("Uji")
         self.assertEqual({k: v["awal"] for k, v in r["sku"].items()}, {"UJI-A": 20, "UJI-B": 10})  # B: no history
@@ -807,7 +821,7 @@ class DenahTest(AlurTest):
         toko, produk = m.TokoMarketplace.objects.first(), m.ProdukMarketplace.objects.first()
         for id_, status, barang in (("P-1", "Diproses", {"A": 2, "B": 1}), ("P-2", "Diproses", {"A": 1}),
                                     ("P-3", "Baru", {"B": 5})):
-            p = m.OutboundPesanan.objects.create(nomorpesanan=id_, namatoko=toko, namapembeli="Uji",
+            p = m.OutboundPesanan.objects.create(nomorpesanan=id_, toko=toko, namapembeli="Uji",
                                                  statuspesanan=status)
             for x, n in barang.items():
                 m.OutboundDetailPesanan.objects.create(nomorpesanan=p, skugudang_id=f"UJI-{x}", jumlah=n,
@@ -835,11 +849,11 @@ class DenahTest(AlurTest):
         self.assertEqual([(s.rak, s.unit) for s in satu.rute], [("U-1", 5)])
 
     def test_history_frames(self):
-        sku = m.RiwayatStokSku.objects.create(nomor_sku="UJI-A", gudang=self.gudang, nomorrak="U-1", judul_sku="x")
         for nodaftar, awal, ubah, hari in (("Z", 20, -5, 3), ("M", 15, -5, 2), ("A", 17, -3, 1)):
-            h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar, jenis="Penjualan",
-                                                        nama_toko_marketplace=m.TokoMarketplace.objects.first())
-            m.RiwayatStokDetail.objects.create(nodaftar=h, nomor_sku=sku, stok_awal=awal, perubahan=ubah,
+            h = m.RiwayatStokMarketplace.objects.create(nodaftar=nodaftar, toko=m.TokoMarketplace.objects.first())
+            m.PeristiwaStok.objects.create(nodaftar=h, jenis="Penjualan", akun="uji")
+            m.RiwayatStokDetail.objects.create(nodaftar=nodaftar, jenis="Penjualan", nomor_sku_id="UJI-A",
+                                               stok_awal=awal, perubahan=ubah,
                                                waktu=timezone.now() - timedelta(days=hari))
         r = denah.riwayat("Uji")
         self.assertEqual({k: v["awal"] for k, v in r["sku"].items()}, {"UJI-A": 20, "UJI-B": 10})  # B: no history
@@ -871,20 +885,25 @@ class SeedTest(TestCase):
 
     def test_row_counts(self):
         self.assertEqual([model.objects.count() for model in (
-            m.Gudang, m.RakArea, m.KategoriSekunder, m.KategoriTersier, m.InventoryList, m.RakSku, m.TokoMarketplace,
-            m.Pemasok, m.InboundProduct, m.InboundPembelian, m.InboundDetailPembelian, m.ProdukMarketplace,
-            m.OutboundPesanan, m.OutboundDetailPesanan, m.RiwayatStokSku, m.RiwayatStokMarketplace,
-            m.RiwayatStokDetail)], [5, 7, 5, 8, 11, 11, 5, 5, 6, 5, 6, 7, 5, 8, 9, 9, 13])
+            m.Gudang, m.RakArea, m.KategoriSekunder, m.KategoriTersier, m.InventoryList, m.TokoMarketplace,
+            m.Pemasok, m.InboundPembelian, m.InboundDetailPembelian, m.ProdukMarketplace,
+            m.OutboundPesanan, m.OutboundDetailPesanan, m.RiwayatStokMarketplace, m.PeristiwaStok,
+            m.RiwayatStokDetail)], [5, 7, 5, 8, 11, 5, 5, 5, 6, 7, 5, 8, 9, 9, 13])
 
     def test_values_are_kept_as_written(self):
         i = m.InventoryList.objects.get(pk="maskDuckbillHitam")
         self.assertEqual((i.on_hand, i.order_allocated, i.available_for_warehouse, i.est_available_days,
-                          i.sales_status, i.note), (810, 1, 809, 711, "Active", ""))
+                          i.sales_status, i.note), (810, 1, 809, 711, "Active", None))
         self.assertIsNone(m.InventoryList.objects.get(pk="HalluxKain").est_available_days)
         d = m.InboundDetailPembelian.objects.get(nomor_pembelian="POKDN0027992", nomor_sku="maskDuckbill")
         self.assertEqual((d.jumlah_pembelian, d.jumlah_diterima, d.jumlah_penerimaan_pembelian), (2, 3, 600))
-        self.assertIsNone(m.RiwayatStokMarketplace.objects.get(pk="POKDN0027992").nama_toko_marketplace)
-        waktu = m.OutboundPesanan.objects.get(pk="ORDER-0001").waktupesanan
+        beli = m.RiwayatStokMarketplace.objects.get(pk="POKDN0027992")
+        self.assertEqual((beli.toko, beli.nopaket), (None, None))
+        self.assertEqual(m.PeristiwaStok.objects.get(pk=("POKDN0027992", "Pembelian")).jenis, "Pembelian")
+        self.assertEqual(m.RiwayatStokDetail.objects.get(
+            nodaftar="POKDN0027992", jenis="Pembelian", nomor_sku="maskDuckbill").stokbaru, 743)
+        self.assertEqual(m.TokoMarketplace.objects.get(pk="TK02").nama_toko, "Uenake")
+        waktu = m.OutboundPesanan.objects.order_by("-waktupesanan").first().waktupesanan
         self.assertEqual(timezone.localtime(waktu).isoformat(), "2026-12-18T16:24:00+07:00")
         self.assertEqual(m.RakArea.objects.get(nama_rak="24D-1-E2-5-1").catatan, "DK2FG L; DK2FG M")
 
@@ -970,7 +989,7 @@ class ProsesPembelianTest(AlurTest):
 
     def status(self):
         self.po.refresh_from_db()
-        return self.po.status
+        return self.po.status_pembelian
 
     def lakukan(self, aksi, **data):
         return self.aksi("proses-pembelian", self.ID, aksi, **data)
@@ -986,8 +1005,13 @@ class ProsesPembelianTest(AlurTest):
         d = self.po.detail.get()
         self.assertEqual((d.jumlah_penerimaan_pembelian, d.jumlah_diterima), (20, 18))
         self.assertIsNotNone(self.po.waktu_diterima)
-        # The ERD ties every history entry to a marketplace shop, so receiving writes none.
-        self.assertEqual(m.RiwayatStokDetail.objects.count(), riwayat)
+        # Each receipt writes a Pembelian history entry without a shop, with the units accepted into stock.
+        baru = m.RiwayatStokDetail.objects.filter(nomor_sku="UJI-A").order_by("waktu", "nodaftar")
+        self.assertEqual(m.RiwayatStokDetail.objects.count(), riwayat + 2)
+        self.assertEqual([(d.jenis, d.stok_awal, d.perubahan) for d in baru], [("Pembelian", 10, 10), ("Pembelian", 20, 8)])
+        entri = m.RiwayatStokMarketplace.objects.filter(peristiwa__detail__nomor_sku="UJI-A")
+        self.assertEqual({(e.toko_id, e.nopaket) for e in entri}, {(None, None)})
+        self.assertEqual({p.akun for p in m.PeristiwaStok.objects.filter(detail__nomor_sku="UJI-A")}, {STAFF["username"]})
 
     def test_wrong_quantities_change_nothing(self):
         self.lakukan("dikirim")
@@ -998,11 +1022,13 @@ class ProsesPembelianTest(AlurTest):
         with self.assertRaises(services.AksiDitolak):  # past the form's own limit
             services.terima(self.ID, jumlah={"UJI-A": (21, 20)})
 
-    def test_unknown_sku_is_refused(self):
-        m.InboundProduct.objects.create(nomor_sku="TAK-ADA", nama="x")
-        self.detail("TAK-ADA", 5)
-        self.assertContains(self.lakukan("dikirim"), "SKU belum ada di Inventory List")
-        self.assertEqual((self.status(), self.stok()), ("Dipesan", (10, 0)))
+    def test_unknown_sku_cannot_be_added(self):
+        # Detail Pembelian points straight to Inventory List now, so the form refuses an unknown SKU.
+        r = self.client.post(reverse("create", args=["detail-pembelian"]),
+                             {"nomor_pembelian": self.ID, "nomor_sku": "TAK-ADA", "jumlah_pembelian": 5,
+                              "biaya_dibagi_tunggal": 0})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(m.InboundDetailPembelian.objects.filter(nomor_sku="TAK-ADA").exists())
 
     def test_sku_in_other_warehouse_is_refused(self):
         self.detail("7RHX24MC", 5)

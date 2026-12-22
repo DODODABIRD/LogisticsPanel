@@ -8,7 +8,7 @@ A 10 to 12 minute walkthrough for the Database Technology presentation. Every st
 | 2 | Constraints: the database refuses wrong data by itself |
 | 3 | Transactions and row locks: two orders, one unit left |
 | 4 | Separate transactions: ten orders, seven units |
-| 5 | Generated column and window function: finding changes nobody recorded |
+| 5 | Window function: finding changes nobody recorded |
 | 6 | Views, CTEs, joins and aggregation: what to buy |
 | 7 | Row Level Security |
 
@@ -30,7 +30,7 @@ A 10 to 12 minute walkthrough for the Database Technology presentation. Every st
 
    The first line shows which database it used. It must say `postgresql` and a Supabase address.
 
-   This only creates or resets the demo rows. It is **not** `seed`: never run `seed` on Supabase, because it wipes all 17 tables.
+   This only creates or resets the demo rows. It is **not** `seed`: never run `seed` on Supabase, because it wipes all 15 tables.
 
 2. Open these, already logged in:
    - **Browser A**: the live site
@@ -74,14 +74,6 @@ UPDATE inventory_list SET shelf = 'TIDAK-ADA' WHERE sku_name = 'DEMO-KARTU';
 
 > violates foreign key constraint "inventory_list_rak_fk"
 
-Typing in a value the database calculates:
-
-```sql
-UPDATE inventory_list SET available_for_warehouse = 999 WHERE sku_name = 'DEMO-KARTU';
-```
-
-> column "available_for_warehouse" can only be updated to DEFAULT
-
 **Say:** "We skipped the website and wrote straight to the database, and it still refused. The shelf check uses a two-part key: a shelf is only valid together with its warehouse."
 
 ## Step 3: two orders, one unit left (3 minutes)
@@ -117,7 +109,8 @@ This is the main part. `DEMO-REBUTAN` has one unit, and orders `DEMO-A` and `DEM
 Check the result:
 
 ```sql
-SELECT sku_name, on_hand, order_allocated, available_for_warehouse
+SELECT sku_name, on_hand, order_allocated, promo_reserved,
+       on_hand - order_allocated - promo_reserved AS available
 FROM inventory_list WHERE sku_name = 'DEMO-REBUTAN';
 ```
 
@@ -147,10 +140,10 @@ The code is `_kunci_stok` and `proses` in `logistik/services.py`.
    ```sql
    UPDATE inventory_list SET on_hand = on_hand + 12
    WHERE sku_name = 'DEMO-KARTU'
-   RETURNING sku_name, on_hand, available_for_warehouse;
+   RETURNING sku_name, on_hand, order_allocated, promo_reserved;
    ```
 
-   **You see:** On Hand 80 and Available 80. We only changed On Hand; the database calculated Available.
+   **You see:** On Hand 80. We only changed On Hand; Available is not stored, the app calculates it from On Hand, Order Allocated and Promo Reserved.
 
 3. Refresh the page.
 
@@ -159,8 +152,8 @@ The code is `_kunci_stok` and `proses` in `logistik/services.py`.
 4. Show the query behind it:
 
    ```sql
-   SELECT nodaftar, stok_awal, perubahan, stokbaru,
-          LAG(stokbaru) OVER (ORDER BY waktu) AS stok_sebelumnya
+   SELECT nodaftar, stok_awal, perubahan, stok_awal + perubahan AS stok_baru,
+          LAG(stok_awal + perubahan) OVER (ORDER BY waktu) AS stok_sebelumnya
    FROM riwayat_stok_detail
    WHERE nomor_sku = 'DEMO-KARTU'
    ORDER BY waktu;
@@ -182,7 +175,7 @@ The code is `_kunci_stok` and `proses` in `logistik/services.py`.
 
    | | Calculation | Result |
    |---|---|---|
-   | Posisi stok | 12 available + 8 on the way + 3 ordered − 0 waiting orders | 23 |
+   | Posisi stok | 12 available (On Hand − Allocated − Promo Reserved) + 8 on the way + 3 ordered − 0 waiting orders | 23 |
    | Titik pesan | 14 days × 1 sold a day + Stock Alert 10 | 24 |
    | Target | 44 days × 1 sold a day + Stock Alert 10 | 54 |
    | Saran beli | 54 − 23 | **31** |

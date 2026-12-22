@@ -26,7 +26,7 @@ from . import denah
 from . import models as m
 from . import services
 from .middleware import GRUP_HANYA_BACA
-from .registry import KOLOM_RUPIAH, SLUG_BY_MODEL, TABLES, UTAMA
+from .registry import KOLOM_RUPIAH, SLUG_BY_MODEL, TABLES, UTAMA, label_kolom
 
 
 def _table(slug):
@@ -68,11 +68,11 @@ def _get(model, pk, kunci=False):
 
 def _cell(obj, name):
     """Return (text, link) for one column of one row, or (url, None, True) for an image."""
-    field = obj._meta.get_field(name)
     value = getattr(obj, name)
     if value in (None, ""):
         return ("-", None)
-    if field.is_relation:
+    field = None if name in getattr(obj, "TURUNAN", {}) else obj._meta.get_field(name)  # None: calculated
+    if field is not None and field.is_relation:
         return (str(value), ("detail", SLUG_BY_MODEL[type(value)], _pk_url(value)))
     if isinstance(field, models.URLField):  # every URL column holds an image link
         return (value, None, True)
@@ -84,13 +84,13 @@ def _cell(obj, name):
 
 
 def _label(model, name):
-    return model._meta.get_field(name).verbose_name
+    return label_kolom(model, name)
 
 
 # Changed only by the actions in services.py, so stock and history always follow.
 HANYA_LEWAT_PROSES = {
     m.OutboundPesanan: ("statuspesanan",),
-    m.InboundPembelian: ("status",),
+    m.InboundPembelian: ("status_pembelian",),
     m.InboundDetailPembelian: ("jumlah_diterima", "jumlah_penerimaan_pembelian"),
     m.InventoryList: ("order_allocated", "on_the_way"),
 }
@@ -129,7 +129,7 @@ def dashboard(request):
     gudang = request.GET.get("gudang", "")
     toko = request.GET.get("toko", "")
     gudang = gudang if gudang in daftar_gudang else ""
-    toko = toko if toko in daftar_toko else ""
+    toko = toko if toko in dict(daftar_toko) else ""
 
     pipeline = services.pipeline_pesanan(gudang, toko)
     jumlah = dict(pipeline)
@@ -166,7 +166,7 @@ def dashboard(request):
 def list_view(request, slug):
     model, columns = _table(slug)
     qs = model.objects.all()
-    related = [c for c in columns if model._meta.get_field(c).is_relation]
+    related = [c for c in columns if c not in getattr(model, "TURUNAN", {}) and model._meta.get_field(c).is_relation]
     if related:
         qs = qs.select_related(*related)
     q = request.GET.get("q", "").strip()
@@ -192,6 +192,7 @@ def detail_view(request, slug, pk):
     obj = _get(model, pk)
     fields = [(f.verbose_name, _cell(obj, f.name)) for f in model._meta.fields
               if f.column]  # skips the composite key and the Rak link; their parts are listed
+    fields += [(label, _cell(obj, nama)) for nama, label in getattr(model, "TURUNAN", {}).items()]
 
     # Child tables (reverse relations), e.g. Gudang -> Rak Area, Pesanan -> Detail Pesanan.
     children = []

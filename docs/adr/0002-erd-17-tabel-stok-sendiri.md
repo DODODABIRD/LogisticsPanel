@@ -1,6 +1,6 @@
 # 0002: Own-stock model with the 17-table ERD
 
-**Status:** accepted (2026-12-20). Supersedes [ADR 0001](0001-mutasi-tagihan-satu-pemilik.md).
+**Status:** accepted (2026-12-20). Supersedes [ADR 0001](0001-mutasi-tagihan-satu-pemilik.md). Its 17-table ERD was replaced by the 15-table one in [ADR 0003](0003-erd-15-tabel-tim.md).
 
 ## Context
 The panel was built for a fulfillment (3PL) operator that stores goods for Sellers. The team replaced that ERD with a 17-table one for a business that buys and sells its own stock. Seller, Mutasi Tagihan, Pengiriman, Komponen Bundle and recipient addresses have no place in it.

@@ -9,38 +9,41 @@ from datetime import timedelta
 
 from django.core.management.base import BaseCommand
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from logistik import models as m
 from logistik import services
 
 GUDANG, TOKO, PEMASOK, KATEGORI = "Gudang Demo", "Toko Demo", "Pemasok Demo", "Kategori Demo"
+IDTOKO = "DEMO"  # Toko Demo's ID Toko
 AKUN = "demo"
 
 
 def hapus():
     """Children first, because PROTECT blocks the other way around."""
-    m.RiwayatStokMarketplace.objects.filter(nama_toko_marketplace=TOKO).delete()
-    m.RiwayatStokSku.objects.filter(gudang=GUDANG).delete()
-    m.OutboundPesanan.objects.filter(namatoko=TOKO).delete()
+    # Deleting a history entry also deletes its Peristiwa Stok and lines. A purchase's has no shop,
+    # so those are found through the demo SKUs they changed.
+    m.RiwayatStokMarketplace.objects.filter(
+        Q(toko_id=IDTOKO) | Q(peristiwa__detail__nomor_sku__warehouse=GUDANG)).delete()
+    m.OutboundPesanan.objects.filter(toko_id=IDTOKO).delete()
     m.InboundPembelian.objects.filter(gudang_tujuan=GUDANG).delete()
     m.ProdukMarketplace.objects.filter(pk="DEMO-PRODUK").delete()
-    m.InboundProduct.objects.filter(pk="DEMO-SARAN").delete()
     m.InventoryList.objects.filter(warehouse=GUDANG).delete()
     m.RakArea.objects.filter(gudang=GUDANG).delete()
-    for model, pk in ((m.Gudang, GUDANG), (m.TokoMarketplace, TOKO), (m.Pemasok, PEMASOK),
+    for model, pk in ((m.Gudang, GUDANG), (m.TokoMarketplace, IDTOKO), (m.Pemasok, PEMASOK),
                       (m.KategoriTersier, KATEGORI), (m.KategoriSekunder, KATEGORI)):
         model.objects.filter(pk=pk).delete()
 
 
 def sku(kode, judul, on_hand, stock_alert=0):
-    m.InventoryList.objects.create(sku_name=kode, title=judul, warehouse_id=GUDANG, shelf="D-01",
+    m.InventoryList.objects.create(sku_name=kode, title=judul, warehouse=GUDANG, shelf="D-01",
                                    tertiary_category_id=KATEGORI, on_hand=on_hand, stock_alert=stock_alert)
 
 
 def pesanan(id_, kode, jumlah, hari_lalu=0, menit=0, kirim=False):
     waktu = timezone.now() - timedelta(days=hari_lalu, minutes=menit)
-    m.OutboundPesanan.objects.create(nomorpesanan=id_, namatoko_id=TOKO, namapembeli="Pembeli Demo",
+    m.OutboundPesanan.objects.create(nomorpesanan=id_, toko_id=IDTOKO, namapembeli="Pembeli Demo",
                                      waktupesanan=waktu, totalpesanan=jumlah * 10000)
     m.OutboundDetailPesanan.objects.create(nomorpesanan_id=id_, skugudang_id=kode, jumlah=jumlah,
                                            hargasatuan=10000, productid_id="DEMO-PRODUK")
@@ -48,7 +51,8 @@ def pesanan(id_, kode, jumlah, hari_lalu=0, menit=0, kirim=False):
         services.proses(id_, akun=AKUN)
         services.kemas(id_, akun=AKUN)
         services.kirim(id_, akun=AKUN, no_paket=f"PKT-{id_}")
-        m.RiwayatStokDetail.objects.filter(nodaftar__nopaket=f"PKT-{id_}").update(waktu=waktu)
+        m.RiwayatStokDetail.objects.filter(
+            nodaftar__in=m.RiwayatStokMarketplace.objects.filter(nopaket=f"PKT-{id_}")).update(waktu=waktu)
 
 
 def pembelian(id_, jumlah, hari_lalu):
@@ -63,7 +67,7 @@ def buat():
     m.RakArea.objects.create(gudang_id=GUDANG, nama_rak="D-01")
     m.KategoriSekunder.objects.create(secondary_category=KATEGORI, primary_category="Demo")
     m.KategoriTersier.objects.create(tertiary_category=KATEGORI, secondary_category_id=KATEGORI)
-    m.TokoMarketplace.objects.create(nama_toko=TOKO, marketplace="Shopee")
+    m.TokoMarketplace.objects.create(idtoko=IDTOKO, nama_toko=TOKO, marketplace="Shopee")
     m.Pemasok.objects.create(pemasok=PEMASOK)
     m.ProdukMarketplace.objects.create(productid="DEMO-PRODUK", namaproduk="Produk Demo")
 
@@ -90,7 +94,6 @@ def buat():
     sku("DEMO-SARAN", "Perlu dibeli lagi", on_hand=42, stock_alert=10)
     for n, hari in enumerate((20, 12, 5), 1):
         pesanan(f"DEMO-S{n}", "DEMO-SARAN", 10, hari_lalu=hari, kirim=True)
-    m.InboundProduct.objects.create(nomor_sku="DEMO-SARAN", nama="Perlu dibeli lagi")
     pembelian("DEMO-PO1", 8, hari_lalu=10)
     services.tandai_dikirim("DEMO-PO1", akun=AKUN)
     pembelian("DEMO-PO2", 3, hari_lalu=1)
